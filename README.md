@@ -15,7 +15,7 @@ A translator that works bubble by bubble sees one line at a time. It doesn't kno
 The fork keeps that context:
 
 1. **A series glossary,** *Characters & Terms*: each name and term with the English you chose for it, kept for every chapter of the series. A shared SFX glossary serves every series.
-2. **Review** of the Japanese before anything is translated: each line beside its crop from the page, so an OCR misreading is fixed once, at the source. Lines can be tagged with their type and who says them.
+2. **Review** of the Japanese before anything is translated, so an OCR misreading is fixed once, at the source. Lines can be tagged with their type and who says them.
 3. **Send** of the whole chapter in one call to one model, with the glossary, the tags and the series' notes, so every line is translated knowing the rest.
 4. **Write** the result onto the page's text blocks, then letter and export as in Koharu.
 
@@ -25,7 +25,7 @@ From a first launch to an exported chapter:
 
 1. **Start a series.** The app opens on the series home. *New Series*, then *Add Chapter* with a folder of the chapter's page images.
 2. **Find and read the text.** A new chapter has no text yet, so Review shows *0 of 0 reviewed*. Open the chapter and run *Process → Run Detection*, then *Run OCR*. Each model downloads the first time it's used.
-3. **Review.** In the *Chapter* tab, step through the lines in *Review*. Fix what OCR misread, tag the speaker where it matters, and add names to *Characters & Terms* as they come up.
+3. **Review.** In the *Chapter* tab, step through the lines in *Review*. Fix what OCR misread, and add names to *Characters & Terms* as they come up. *Settings → Features* has three extras, off at first: each line's crop from the page above its Japanese, the who's who tags (who says a line, who it's said to and who it's about, which Send then includes), and Review's filter in *Properties*.
 4. **Send.** Pick a model, check the estimate, and send the chapter. Each run is kept, with every call in full.
 5. **Write** the run onto the text blocks. *Ask again* re-sends only the lines you pick, with a note, and offers one or three versions.
 6. **Clean and letter.** *Process → Run Inpainting* removes the Japanese from the art. The English is lettered into each block; adjust fonts and boxes on the canvas, and fix any text the overflow check flags.
@@ -46,7 +46,7 @@ Every change goes in the chapter's history with who made it and why, and undo an
 - **The Chapter tab,** in place of Koharu's Agent tab, as three steps: *Review*, *Send* and *Write*.
 - **Send** on Claude Sonnet 5.5 through OpenRouter by default, or another OpenRouter model, a model on your own Gemini, OpenAI, Claude, Grok, DeepSeek or MiniMax key, or a model on your PC in LM Studio or Ollama. It shows an estimate and a cap before it sends, can be stopped mid-run, and keeps every run.
 - **Ask again** for the lines you pick, with a note, in one or three versions.
-- **Tags** on every text block: the line's type, whether to translate it, and optionally who says it, who it's said to and who it's about.
+- **Tags** on every text block: the line's type, whether to translate it, and, once *Who's who tags* is on in *Settings → Features*, who says it, who it's said to and who it's about.
 - **Text tools** in the File menu: find and replace across the chapter, and a script's export and import.
 - **Lettering checks:** a chapter's font in one step, an overflow check, and pages dragged into a new order safely.
 
@@ -83,7 +83,7 @@ Every change goes in the chapter's history with who made it and why, and undo an
 ### Requirements
 
 - Windows 10 or 11, 64-bit.
-- A GPU is strongly recommended. NVIDIA GPUs run on CUDA (Turing or newer, with a current driver); others on Vulkan. CPU works, much more slowly. Koharu's [hardware guide](https://koharu.rs/en/hardware) has the details.
+- A GPU is strongly recommended. NVIDIA GPUs run on CUDA (Turing or newer, with a current driver); others on Vulkan. CPU works, much more slowly. Koharu's [hardware guide](https://koharu.rs/hardware) has the details.
 - The editor canvas uses WebGPU, so keep the graphics driver current even on CPU.
 
 ### Installing

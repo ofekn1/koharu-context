@@ -19,6 +19,7 @@ D  .github/workflows/test.yml
 M  AGENTS.md
 M  Cargo.lock
 M  Cargo.toml
+M  CONTRIBUTING.md
 A  crates/cfmt/Cargo.toml
 A  crates/cfmt/src/add_block.rs
 A  crates/cfmt/src/after_write.rs
