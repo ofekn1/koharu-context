@@ -1,0 +1,181 @@
+import { QueryClientProvider } from '@tanstack/react-query'
+import { render, screen } from '@testing-library/react'
+import userEvent from '@testing-library/user-event'
+import { describe, expect, it, vi } from 'vitest'
+
+import { useChapterView } from '@/components/chapter/api'
+import { SendPanel } from '@/components/chapter/SendPanel'
+import { whosWho } from '@/components/chapter/TagFields'
+import { FeaturePreferences } from '@/components/preferences/FeaturePreferences'
+import { setFeature } from '@/components/preferences/features'
+import { projectKey, queryClient } from '@/lib/queries'
+import {
+  commands,
+  type ChapterSend,
+  type Estimate,
+  type ProjectInfo,
+} from '@koharu/bridge/protocol'
+
+const project = { name: 'chapter', revision: 1, active_page: 'page-1' } as unknown as ProjectInfo
+const model = { source: 'open_router', model: 'a/model', effort: null } as const
+
+const send = {
+  series: 'series',
+  chapter: 'ch01',
+  blocks: 10,
+  sent: 9,
+  reviewed: 8,
+  whos_who: 3,
+  glossary: [
+    { id: 'aren', japanese: 'アレン', english: 'Aren', term: false, lines: 4, needed: true },
+  ],
+  series_text: false,
+  unlisted: [{ japanese: 'ガルド', honorific: null, lines: 3 }],
+  runs: [],
+  unreadable_runs: [],
+  model,
+  default_cap_usd: 1,
+} as unknown as ChapterSend
+
+const estimate: Estimate = {
+  calls: 1,
+  input_tokens: 1000,
+  output_tokens: 500,
+  cost_usd: 0.11,
+  models: ['a/model'],
+  correction: null,
+}
+
+function open() {
+  vi.spyOn(commands, 'getProject').mockResolvedValue(project)
+  vi.spyOn(commands, 'listSendModels').mockResolvedValue([{ model, name: 'A model' }])
+  vi.spyOn(commands, 'estimateChapterSend').mockResolvedValue(estimate)
+  vi.spyOn(commands, 'getOpenrouterSpend').mockRejectedValue(new Error('offline'))
+  queryClient.setQueryData(projectKey, project)
+  return render(
+    <QueryClientProvider client={queryClient}>
+      <SendPanel send={send} />
+    </QueryClientProvider>,
+  )
+}
+
+describe('Send, on one screen', () => {
+  it('shows the estimate and the Send button with its lists closed', async () => {
+    open()
+    expect(await screen.findByRole('button', { name: /Send for about \$0\.11/ })).toBeEnabled()
+
+    // Closed to their counts.
+    expect(screen.getByText('1 of 1 go out')).toBeInTheDocument()
+    expect(screen.queryByText('Aren')).not.toBeInTheDocument()
+    expect(screen.queryByText('ガルド')).not.toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: /Re-send/ })).not.toBeInTheDocument()
+
+    await userEvent.click(screen.getByRole('button', { name: /Characters & terms/ }))
+    expect(screen.getByText('Aren')).toBeInTheDocument()
+    await userEvent.click(screen.getByRole('button', { name: /1 name not in/ }))
+    expect(screen.getByText('ガルド')).toBeInTheDocument()
+  })
+
+  it('goes to the unreviewed lines from their warning', async () => {
+    useChapterView.setState({ filter: 'all', open: 'send' })
+    open()
+    await userEvent.click(screen.getByRole('button', { name: 'Show them' }))
+    expect(useChapterView.getState().filter).toBe('unreviewed')
+    expect(useChapterView.getState().open).toBe('review')
+  })
+
+  it("writes who's who to Koharu's saved setting, from its warning and from Settings alike", async () => {
+    const saved = vi
+      .spyOn(commands, 'saveSendSettings')
+      .mockImplementation(async (settings) => settings)
+    const estimated = vi.spyOn(commands, 'estimateChapterSend')
+    open()
+    render(<FeaturePreferences />)
+    const tags = screen.getByRole('switch', { name: "Who's who tags" })
+    // Off until it's turned on.
+    expect(tags).not.toBeChecked()
+
+    // Send's warning: the same setting, and the switch follows it.
+    await userEvent.click(await screen.findByRole('button', { name: 'Send them' }))
+    expect(saved).toHaveBeenLastCalledWith({ whos_who: true })
+    expect(tags).toBeChecked()
+    expect(screen.queryByRole('button', { name: 'Send them' })).not.toBeInTheDocument()
+
+    // The window keeps no copy, and passes none: Send reads the setting itself.
+    expect(localStorage.getItem('koharu-fork.feature.review.whos-who')).toBeNull()
+    expect(estimated).toHaveBeenLastCalledWith(model, ['aren'])
+  })
+
+  it('leaves the switch as it was when the setting cannot be saved', async () => {
+    vi.spyOn(commands, 'saveSendSettings').mockRejectedValue(new Error('disk full'))
+    await expect(setFeature(whosWho, false)).rejects.toThrow('disk full')
+    render(<FeaturePreferences />)
+    expect(screen.getByRole('switch', { name: "Who's who tags" })).toBeChecked()
+  })
+})
+
+describe('Reasoning off', () => {
+  it('is offered only for a model whose source says it can stop reasoning', async () => {
+    const asked = vi.spyOn(commands, 'sendModelTurnsOff').mockResolvedValue(true)
+    const { unmount } = open()
+    await userEvent.click(await screen.findByRole('combobox', { name: 'Reasoning effort' }))
+    expect(await screen.findByRole('option', { name: 'off' })).toBeInTheDocument()
+    expect(asked).toHaveBeenCalledWith(model)
+    unmount()
+
+    queryClient.clear()
+    vi.spyOn(commands, 'sendModelTurnsOff').mockResolvedValue(false)
+    open()
+    await userEvent.click(await screen.findByRole('combobox', { name: 'Reasoning effort' }))
+    expect(await screen.findByRole('option', { name: 'low' })).toBeInTheDocument()
+    expect(screen.queryByRole('option', { name: 'off' })).not.toBeInTheDocument()
+  })
+})
+
+describe('Choose models', () => {
+  const other = { source: 'open_router', model: 'b/other', effort: null } as const
+  const local = { source: 'lm_studio', model: 'qwen', effort: null } as const
+
+  it('lists every model by source with its switch, and the picker follows a switch', async () => {
+    const switches = vi.spyOn(commands, 'listModelSwitches').mockResolvedValue([
+      { choice: { model, name: 'A model' }, shown: true },
+      { choice: { model: other, name: 'Other' }, shown: false },
+      { choice: { model: local, name: 'Qwen' }, shown: true },
+    ])
+    const saved = vi.spyOn(commands, 'setSendModelShown').mockResolvedValue(null)
+    open()
+    expect(switches).not.toHaveBeenCalled()
+
+    await userEvent.click(await screen.findByRole('combobox', { name: 'Model' }))
+    await userEvent.click(await screen.findByRole('option', { name: 'Choose models…' }))
+    const openRouter = await screen.findByRole('region', { name: 'OpenRouter' })
+    expect(openRouter).toHaveTextContent('1 of 2 shown')
+    expect(screen.getByRole('region', { name: 'Gemini, on your key' })).toHaveTextContent(
+      'Add a Gemini key',
+    )
+
+    // A source folds shut, and stays folded the next time.
+    await userEvent.click(screen.getByRole('button', { name: /^OpenRouter/ }))
+    expect(screen.queryByRole('switch', { name: 'Show A model' })).not.toBeInTheDocument()
+    expect(screen.getByRole('switch', { name: 'Show Qwen' })).toBeInTheDocument()
+    await userEvent.keyboard('{Escape}')
+    await userEvent.click(await screen.findByRole('combobox', { name: 'Model' }))
+    await userEvent.click(await screen.findByRole('option', { name: 'Choose models…' }))
+    await screen.findByRole('switch', { name: 'Show Qwen' })
+    expect(screen.queryByRole('switch', { name: 'Show A model' })).not.toBeInTheDocument()
+
+    // Search narrows every group, a folded one too.
+    await userEvent.type(screen.getByRole('textbox', { name: 'Search models' }), 'oth')
+    expect(screen.queryByRole('switch', { name: 'Show A model' })).not.toBeInTheDocument()
+    expect(screen.getByRole('region', { name: 'LM Studio, on this PC' })).toHaveTextContent(
+      'None match.',
+    )
+
+    const listed = vi.spyOn(commands, 'listSendModels')
+    listed.mockClear()
+    await userEvent.click(screen.getByRole('switch', { name: 'Show Other' }))
+    expect(saved).toHaveBeenCalledWith(other, true)
+    expect(screen.getByRole('switch', { name: 'Show Other' })).toBeChecked()
+    await vi.waitFor(() => expect(listed).toHaveBeenCalled())
+  })
+})

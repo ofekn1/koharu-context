@@ -1,0 +1,56 @@
+koharu-context
+
+A fork of Koharu, the manga translator (https://github.com/koharu-rs/koharu),
+based on its release 0.83.5 (commit 52bb4f55, 2026-09-22). It is not made or
+supported by Koharu's authors.
+
+Koharu is Copyright (c) 2025-2026 Mayo Takanashi and Koharu contributors,
+licensed under MIT OR Apache-2.0 (LICENSE-MIT, LICENSE-APACHE). Its copyright
+notices are kept unchanged. crates/koharu-torch comes from tch-rs
+(https://github.com/LaurentMazare/tch-rs) by way of Koharu and keeps its own
+license files.
+
+The fork's own changes are licensed the same way, under MIT OR Apache-2.0, at
+your option.
+
+
+What the fork changed
+---------------------
+
+The fork translates a whole chapter at once, with the series as context:
+
+- A series home as the start page, with each series' chapters, their progress,
+  export to CBZ, and backup and restore.
+- A series glossary (Characters & Terms) and a shared SFX glossary.
+- Tags on each text block: its type, whether to translate it, and who says it.
+- The Chapter tab in place of upstream's Agent tab: review the lines, send the
+  whole chapter to one model with the glossary, and write the result onto the
+  text blocks.
+- Chapter history with undo and redo that survive a restart.
+- The Read tool, find and replace, script export and import, and lettering
+  checks.
+- An MCP server, off by default, that gives agents on the same PC the
+  chapter's tools.
+- Two more OCR engines (below), and its own app identity, so it installs beside
+  upstream Koharu without sharing its models or settings.
+- Upstream's analytics and updater turned off.
+
+CHANGES-FROM-UPSTREAM.txt, written by each release's export, lists every file
+this copy adds, changes or leaves out compared with Koharu 0.83.5.
+
+
+Models the fork adds
+--------------------
+
+Koharu downloads each model from Hugging Face the first time it is used. The
+fork adds two OCR models to upstream's:
+
+- Hayai OCR v2.7 (JustANormalTinkerer/hayai-ocr-v2.7-supernova), licensed
+  Apache-2.0.
+  https://huggingface.co/JustANormalTinkerer/hayai-ocr-v2.7-supernova
+
+- manga-ocr-ar-experimental (muscgab/manga-ocr-ar-experimental), licensed
+  CC BY-NC-SA 4.0: non-commercial use only. The non-commercial term covers the
+  model's weights, not the fork's code. Settings, Pipeline says so when it is
+  picked.
+  https://huggingface.co/muscgab/manga-ocr-ar-experimental

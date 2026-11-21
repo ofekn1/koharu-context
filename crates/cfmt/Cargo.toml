@@ -1,0 +1,31 @@
+[package]
+name = "cfmt"
+version.workspace = true
+edition.workspace = true
+description = "The context-first workflow's own code: the series store, the tags, Send and the labels export"
+license.workspace = true
+publish.workspace = true
+
+[dependencies]
+anyhow = { workspace = true }
+# The labels export's page images.
+image = { workspace = true }
+koharu-scene = { workspace = true }
+reqwest = { workspace = true }
+revision = { workspace = true }
+serde = { workspace = true }
+serde_json = { workspace = true }
+specta = { workspace = true }
+tempfile = { workspace = true }
+thiserror = { workspace = true }
+tokio = { workspace = true }
+tokio-util = { workspace = true }
+# The series backup.
+walkdir = { workspace = true }
+zip = { workspace = true }
+koharu-pipeline = { workspace = true }
+# Not workspace dependencies, but already in the build through other crates, at these versions.
+chrono = { version = "0.4.45", default-features = false, features = ["clock", "std"] }
+regex = "1.13.1"
+sha2 = "0.10.9"
+trash = "5.2.9"

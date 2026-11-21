@@ -1,0 +1,71 @@
+# Fork: the public repo's release build. Releases build here rather than locally
+# because a local build embeds the builder's profile and checkout paths in the
+# binaries. Actions stay off in the private repo; the export copies this file into
+# the public repo as its only workflow, `release.yml`. Cut down from upstream's
+# 0.83.5 `release.yml` to Windows, with no signing, updater, Sentry or winget.
+
+name: Release
+
+on:
+  push:
+    tags: ['*-fork.*']
+
+permissions:
+  contents: write
+
+env:
+  CARGO_TERM_COLOR: always
+
+jobs:
+  windows:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: oven-sh/setup-bun@v2
+
+      # The toolchain the private builds use, so a public build matches them.
+      - name: Install Rust
+        run: |
+          rustup toolchain install 1.97.1 --profile minimal
+          rustup default 1.97.1
+
+      # From upstream (cf9b1600): bindgen parses MSVC's standard library, which
+      # rejects a Clang older than its Visual Studio's; the runner's own LLVM can
+      # lag behind it.
+      - name: Install LLVM
+        run: choco upgrade llvm --version 22.1.8 --allow-downgrade --no-progress -y
+
+      - uses: Swatinem/rust-cache@v2
+        with:
+          shared-key: koharu-release
+
+      - uses: actions/cache@v6
+        with:
+          path: ~/.bun/install/cache
+          key: windows-bun-${{ hashFiles('**/bun.lock') }}
+
+      # Its postinstall installs the pinned Tauri CLI.
+      - run: bun install
+
+      - run: cargo tauri build --bundles nsis
+
+      - name: Scan for local paths
+        shell: bash
+        run: bun scripts/scan-release.ts target/release/koharu.exe target/release/bundle/nsis/*-setup.exe
+
+      # A draft, so the installer is tried on a clean Windows before it's published.
+      - name: Draft the release
+        shell: bash
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          installer=$(ls target/release/bundle/nsis/*-setup.exe)
+          name=$(basename "$installer")
+          sha=$(sha256sum "$installer" | cut -d' ' -f1)
+          echo "$sha  $name" > "$installer.sha256"
+          run_url="$GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID"
+          notes=$(printf 'Built by [this run](%s) from %s.\n\nSHA-256 of `%s`:\n\n```\n%s\n```\n' \
+            "$run_url" "$GITHUB_SHA" "$name" "$sha")
+          gh release create "$GITHUB_REF_NAME" --draft --title "$GITHUB_REF_NAME" \
+            --notes "$notes" "$installer" "$installer.sha256"

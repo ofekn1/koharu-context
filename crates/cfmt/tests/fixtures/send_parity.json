@@ -1,0 +1,1807 @@
+{
+ "series": {
+  "schema_version": 6,
+  "series": "parity",
+  "title": "Parity Test",
+  "summary": "A healer and a boy run a shop.",
+  "synopsis": "Never sent: mostly later chapters.",
+  "notes": "Sent with the summary while the switch is on.",
+  "style": "- Spelling: US.",
+  "cover": null,
+  "chapters": [
+   {
+    "id": "ch01",
+    "title": null,
+    "project": "chapters/ch01.khrproj"
+   }
+  ],
+  "characters": [
+   {
+    "id": "mira",
+    "names_ja": [
+     "ミラ",
+     "ミラ・ベル"
+    ],
+    "reading": null,
+    "gender": "female",
+    "english": "Mira",
+    "note": "the healer; calls herself 私"
+   },
+   {
+    "id": "kai",
+    "names_ja": [
+     "カイ"
+    ],
+    "reading": "かい",
+    "gender": "male",
+    "english": null,
+    "note": null
+   },
+   {
+    "id": "sora",
+    "names_ja": [
+     "ソラ"
+    ],
+    "reading": "",
+    "gender": "unknown",
+    "english": "Sora",
+    "note": ""
+   },
+   {
+    "id": "old-man",
+    "names_ja": [
+     "じいさん"
+    ],
+    "reading": null,
+    "gender": "nonbinary",
+    "english": "Gramps",
+    "note": "keeps the shop",
+    "always_send": true
+   }
+  ],
+  "terms": [
+   {
+    "id": "star-blade",
+    "source_ja": [
+     "星剣",
+     "星の剣"
+    ],
+    "english": "Star Blade",
+    "note": "Mira's weapon",
+    "category": "item"
+   },
+   {
+    "id": "guild",
+    "source_ja": [
+     "ギルド"
+    ],
+    "english": null,
+    "note": null,
+    "category": "organization"
+   },
+   {
+    "id": "inn",
+    "source_ja": [
+     "宿屋"
+    ],
+    "english": "",
+    "note": "a rest stop"
+   }
+  ],
+  "not_names": [
+   "ラビリンス"
+  ]
+ },
+ "chapter": "ch01",
+ "blocks": [
+  {
+   "id": "00000000-0000-7000-8000-000000000001",
+   "page": 1,
+   "source": "カイ、起きて！",
+   "tags": {
+    "block_type": "dialogue",
+    "translate": true,
+    "speaker": "mira",
+    "addressee": [
+     "kai"
+    ],
+    "refers_to": [],
+    "reviewed": true
+   }
+  },
+  {
+   "id": "00000000-0000-7000-8000-000000000002",
+   "page": 1,
+   "source": "（まだ眠い…）",
+   "tags": {
+    "block_type": "thought",
+    "translate": true,
+    "speaker": "kai",
+    "addressee": [],
+    "refers_to": [],
+    "reviewed": true
+   }
+  },
+  {
+   "id": "00000000-0000-7000-8000-000000000003",
+   "page": 1,
+   "source": "翌朝",
+   "tags": {
+    "block_type": "narration",
+    "translate": true,
+    "speaker": null,
+    "addressee": [],
+    "refers_to": [],
+    "reviewed": true
+   }
+  },
+  {
+   "id": "00000000-0000-7000-8000-000000000004",
+   "page": 1,
+   "source": "ドン",
+   "tags": {
+    "block_type": "sfx",
+    "translate": true,
+    "speaker": null,
+    "addressee": [],
+    "refers_to": [],
+    "reviewed": true
+   }
+  },
+  {
+   "id": "00000000-0000-7000-8000-000000000005",
+   "page": 1,
+   "source": "♡",
+   "tags": {
+    "block_type": "not_text",
+    "translate": true,
+    "speaker": null,
+    "addressee": [],
+    "refers_to": [],
+    "reviewed": true
+   }
+  },
+  {
+   "id": "00000000-0000-7000-8000-000000000006",
+   "page": 1,
+   "source": "OK",
+   "tags": {
+    "block_type": "dialogue",
+    "translate": false,
+    "speaker": "mira",
+    "addressee": [],
+    "refers_to": [],
+    "reviewed": true
+   }
+  },
+  {
+   "id": "00000000-0000-7000-8000-000000000007",
+   "page": 2,
+   "source": "誰だ？",
+   "tags": {
+    "block_type": "dialogue",
+    "translate": true,
+    "speaker": "unknown",
+    "addressee": [],
+    "refers_to": [],
+    "reviewed": true
+   }
+  },
+  {
+   "id": "00000000-0000-7000-8000-000000000008",
+   "page": 2,
+   "source": "せーの！",
+   "tags": {
+    "block_type": "dialogue",
+    "translate": true,
+    "speaker": "multiple",
+    "addressee": [
+     "mira",
+     "kai"
+    ],
+    "refers_to": [],
+    "reviewed": true
+   }
+  },
+  {
+   "id": "00000000-0000-7000-8000-000000000009",
+   "page": 2,
+   "source": "あいつは来ない",
+   "tags": {
+    "block_type": "dialogue",
+    "translate": true,
+    "speaker": "ghost",
+    "addressee": [],
+    "refers_to": [
+     "mira"
+    ],
+    "reviewed": true
+   }
+  },
+  {
+   "id": "00000000-0000-7000-8000-000000000010",
+   "page": 2,
+   "source": "星剣《ほしのつるぎ》を\n持ってこい",
+   "tags": {
+    "block_type": "offpanel",
+    "translate": true,
+    "speaker": "sora",
+    "addressee": [
+     "kai"
+    ],
+    "refers_to": [
+     "old-man",
+     "nobody"
+    ],
+    "reviewed": true
+   }
+  },
+  {
+   "id": "00000000-0000-7000-8000-000000000011",
+   "page": 2,
+   "source": "……",
+   "tags": {
+    "block_type": "dialogue",
+    "translate": true,
+    "speaker": "kai",
+    "addressee": [],
+    "refers_to": [],
+    "reviewed": true
+   }
+  },
+  {
+   "id": "00000000-0000-7000-8000-000000000012",
+   "page": 4,
+   "source": "ギルド",
+   "tags": {
+    "block_type": "background",
+    "translate": true,
+    "speaker": null,
+    "addressee": [],
+    "refers_to": [],
+    "reviewed": true
+   }
+  },
+  {
+   "id": "00000000-0000-7000-8000-000000000013",
+   "page": 4,
+   "source": "\"引用\"と\\記号",
+   "tags": {
+    "block_type": "dialogue",
+    "translate": true,
+    "speaker": "old-man",
+    "addressee": [],
+    "refers_to": [],
+    "reviewed": true
+   }
+  },
+  {
+   "id": "00000000-0000-7000-8000-000000000014",
+   "page": 4,
+   "source": "",
+   "tags": {
+    "block_type": "dialogue",
+    "translate": true,
+    "speaker": "mira",
+    "addressee": [],
+    "refers_to": [],
+    "reviewed": true
+   }
+  },
+  {
+   "id": "00000000-0000-7000-8000-000000000015",
+   "page": 4,
+   "source": "了解",
+   "tags": {
+    "block_type": "dialogue",
+    "translate": true,
+    "speaker": "sora",
+    "addressee": [],
+    "refers_to": [],
+    "reviewed": true
+   }
+  }
+ ],
+ "names": {
+  "mira": "Mira",
+  "kai": "カイ",
+  "sora": "Sora",
+  "old-man": "Gramps"
+ },
+ "series_notes": "Characters:\n- Mira (ミラ, ミラ・ベル): female; the healer; calls herself 私\n- カイ (no English name chosen yet) (カイ; read かい): male\n- Sora (ソラ): gender unknown\n- Gramps (じいさん): nonbinary; keeps the shop\nTerms:\n- 星剣, 星の剣: Star Blade (Mira's weapon)\n- ギルド: (no English chosen yet)\n- 宿屋: (no English chosen yet) (a rest stop)",
+ "lines": [
+  {
+   "id": "1-1",
+   "block_id": "00000000-0000-7000-8000-000000000001",
+   "page": 1,
+   "text": "カイ、起きて！",
+   "tag": "dialogue, Mira; to: カイ"
+  },
+  {
+   "id": "1-2",
+   "block_id": "00000000-0000-7000-8000-000000000002",
+   "page": 1,
+   "text": "（まだ眠い…）",
+   "tag": "thought, カイ"
+  },
+  {
+   "id": "1-3",
+   "block_id": "00000000-0000-7000-8000-000000000003",
+   "page": 1,
+   "text": "翌朝",
+   "tag": "narration"
+  },
+  {
+   "id": "1-4",
+   "block_id": "00000000-0000-7000-8000-000000000004",
+   "page": 1,
+   "text": "ドン",
+   "tag": "sfx"
+  },
+  {
+   "id": "2-1",
+   "block_id": "00000000-0000-7000-8000-000000000007",
+   "page": 2,
+   "text": "誰だ？",
+   "tag": "dialogue, unknown speaker"
+  },
+  {
+   "id": "2-2",
+   "block_id": "00000000-0000-7000-8000-000000000008",
+   "page": 2,
+   "text": "せーの！",
+   "tag": "dialogue, several speakers; to: Mira, カイ"
+  },
+  {
+   "id": "2-3",
+   "block_id": "00000000-0000-7000-8000-000000000009",
+   "page": 2,
+   "text": "あいつは来ない",
+   "tag": "dialogue, unknown speaker; about: Mira"
+  },
+  {
+   "id": "2-4",
+   "block_id": "00000000-0000-7000-8000-000000000010",
+   "page": 2,
+   "text": "星剣《ほしのつるぎ》を\n持ってこい",
+   "tag": "offpanel, Sora; to: カイ; about: Gramps, nobody"
+  },
+  {
+   "id": "2-5",
+   "block_id": "00000000-0000-7000-8000-000000000011",
+   "page": 2,
+   "text": "……",
+   "tag": "dialogue, カイ"
+  },
+  {
+   "id": "4-1",
+   "block_id": "00000000-0000-7000-8000-000000000012",
+   "page": 4,
+   "text": "ギルド",
+   "tag": "background"
+  },
+  {
+   "id": "4-2",
+   "block_id": "00000000-0000-7000-8000-000000000013",
+   "page": 4,
+   "text": "\"引用\"と\\記号",
+   "tag": "dialogue, Gramps"
+  },
+  {
+   "id": "4-3",
+   "block_id": "00000000-0000-7000-8000-000000000014",
+   "page": 4,
+   "text": "",
+   "tag": "dialogue, Mira"
+  },
+  {
+   "id": "4-4",
+   "block_id": "00000000-0000-7000-8000-000000000015",
+   "page": 4,
+   "text": "了解",
+   "tag": "dialogue, Sora"
+  }
+ ],
+ "prompt": {
+  "id": "send",
+  "version": "3",
+  "sha": "cc5f056c9628",
+  "system": "You are an expert Japanese-to-English manga translator. Your translations are lettered into the original speech bubbles, so they must read naturally as English comics.\n\nYou get Japanese text from a manga as numbered lines, in reading order and grouped by page. Each line is one block of lettered text: a speech bubble, a thought, a caption, a sound effect or a sign. A reading in 《》 right after a word is its furigana.\n\nAfter each line's ID, in parentheses, come its tags: what kind of text the line is and, where known, who says or thinks it, then after \"to:\" who it's said to, and after \"about:\" who it talks about, as in (dialogue, Taro; to: Hana; about: Jiro), (thought, Taro) or (sfx). A person confirmed these, so trust them over your own reading of the line. dialogue is said out loud; thought is the speaker thinking to themselves, not said to anyone; narration is a caption; background is text drawn into the scene; offpanel is said by someone outside the panel; sfx is a sound effect. \"unknown speaker\" and \"several speakers\" mean what they say. \"to:\" names who the line is said to, so who \"you\" is. \"about:\" names who the line talks about in the third person: where its he, she, him, her or unstated subject is neither the speaker nor the one spoken to, it means one of them, so match their gender. Never copy the tags or their parentheses into the English.\n\nBefore the lines come the series notes: the series' characters, each with their English name, Japanese names (and how they're read, where given), gender and a note, and its terms, each with its Japanese, English and a note. The person translating the series wrote them, so they are confirmed. Follow them:\n- Use each character's English name and each term's English from the notes every time they come up, and follow their notes.\n- Use he, she and other pronouns that match the characters' genders in the notes. The tags say who a line is said to and about.\n- Furigana usually only shows how a word is read: translate the word as usual.\n\nRules:\n- Translate every line into its own entry, keyed by its ID. Never merge lines, split a line, skip a line or move text from one line to another. When a sentence runs across several bubbles, split the English at the same points.\n- Keep translations concise, so they fit their bubbles.\n- Translate sound effects as English sound effects.\n- A line of only punctuation, such as …… or ！？, stays punctuation in English (\"...\" or \"!?\").\n- Reply with only a JSON object that maps every line ID to its English translation as a string, using exactly the IDs given. No notes, comments or Markdown.\n\nExample reply for lines 3-1 and 3-2:\n{\"3-1\": \"You actually came?!\", \"3-2\": \"Of course I did.\"}",
+  "repair": "Your reply didn't give a usable translation for some lines ({problems}). Translate just these lines, each in its own entry, and reply with only a JSON object that maps each of these IDs to its English translation:\n\n{lines}"
+ },
+ "user": "The series notes:\n\nCharacters:\n- Mira (ミラ, ミラ・ベル): female; the healer; calls herself 私\n- カイ (no English name chosen yet) (カイ; read かい): male\n- Sora (ソラ): gender unknown\n- Gramps (じいさん): nonbinary; keeps the shop\nTerms:\n- 星剣, 星の剣: Star Blade (Mira's weapon)\n- ギルド: (no English chosen yet)\n- 宿屋: (no English chosen yet) (a rest stop)\n\nA whole manga chapter, 3 pages with text:\n\nPage 1\n[1-1] (dialogue, Mira; to: カイ) カイ、起きて！\n[1-2] (thought, カイ) （まだ眠い…）\n[1-3] (narration) 翌朝\n[1-4] (sfx) ドン\n\nPage 2\n[2-1] (dialogue, unknown speaker) 誰だ？\n[2-2] (dialogue, several speakers; to: Mira, カイ) せーの！\n[2-3] (dialogue, unknown speaker; about: Mira) あいつは来ない\n[2-4] (offpanel, Sora; to: カイ; about: Gramps, nobody) 星剣《ほしのつるぎ》を\n持ってこい\n[2-5] (dialogue, カイ) ……\n\nPage 4\n[4-1] (background) ギルド\n[4-2] (dialogue, Gramps) \"引用\"と\\記号\n[4-3] (dialogue, Mira) \n[4-4] (dialogue, Sora) 了解",
+ "inputs": {
+  "pages": [
+   1,
+   2,
+   4
+  ]
+ },
+ "messages": [
+  {
+   "role": "system",
+   "content": "You are an expert Japanese-to-English manga translator. Your translations are lettered into the original speech bubbles, so they must read naturally as English comics.\n\nYou get Japanese text from a manga as numbered lines, in reading order and grouped by page. Each line is one block of lettered text: a speech bubble, a thought, a caption, a sound effect or a sign. A reading in 《》 right after a word is its furigana.\n\nAfter each line's ID, in parentheses, come its tags: what kind of text the line is and, where known, who says or thinks it, then after \"to:\" who it's said to, and after \"about:\" who it talks about, as in (dialogue, Taro; to: Hana; about: Jiro), (thought, Taro) or (sfx). A person confirmed these, so trust them over your own reading of the line. dialogue is said out loud; thought is the speaker thinking to themselves, not said to anyone; narration is a caption; background is text drawn into the scene; offpanel is said by someone outside the panel; sfx is a sound effect. \"unknown speaker\" and \"several speakers\" mean what they say. \"to:\" names who the line is said to, so who \"you\" is. \"about:\" names who the line talks about in the third person: where its he, she, him, her or unstated subject is neither the speaker nor the one spoken to, it means one of them, so match their gender. Never copy the tags or their parentheses into the English.\n\nBefore the lines come the series notes: the series' characters, each with their English name, Japanese names (and how they're read, where given), gender and a note, and its terms, each with its Japanese, English and a note. The person translating the series wrote them, so they are confirmed. Follow them:\n- Use each character's English name and each term's English from the notes every time they come up, and follow their notes.\n- Use he, she and other pronouns that match the characters' genders in the notes. The tags say who a line is said to and about.\n- Furigana usually only shows how a word is read: translate the word as usual.\n\nRules:\n- Translate every line into its own entry, keyed by its ID. Never merge lines, split a line, skip a line or move text from one line to another. When a sentence runs across several bubbles, split the English at the same points.\n- Keep translations concise, so they fit their bubbles.\n- Translate sound effects as English sound effects.\n- A line of only punctuation, such as …… or ！？, stays punctuation in English (\"...\" or \"!?\").\n- Reply with only a JSON object that maps every line ID to its English translation as a string, using exactly the IDs given. No notes, comments or Markdown.\n\nExample reply for lines 3-1 and 3-2:\n{\"3-1\": \"You actually came?!\", \"3-2\": \"Of course I did.\"}"
+  },
+  {
+   "role": "user",
+   "content": "The series notes:\n\nCharacters:\n- Mira (ミラ, ミラ・ベル): female; the healer; calls herself 私\n- カイ (no English name chosen yet) (カイ; read かい): male\n- Sora (ソラ): gender unknown\n- Gramps (じいさん): nonbinary; keeps the shop\nTerms:\n- 星剣, 星の剣: Star Blade (Mira's weapon)\n- ギルド: (no English chosen yet)\n- 宿屋: (no English chosen yet) (a rest stop)\n\nA whole manga chapter, 3 pages with text:\n\nPage 1\n[1-1] (dialogue, Mira; to: カイ) カイ、起きて！\n[1-2] (thought, カイ) （まだ眠い…）\n[1-3] (narration) 翌朝\n[1-4] (sfx) ドン\n\nPage 2\n[2-1] (dialogue, unknown speaker) 誰だ？\n[2-2] (dialogue, several speakers; to: Mira, カイ) せーの！\n[2-3] (dialogue, unknown speaker; about: Mira) あいつは来ない\n[2-4] (offpanel, Sora; to: カイ; about: Gramps, nobody) 星剣《ほしのつるぎ》を\n持ってこい\n[2-5] (dialogue, カイ) ……\n\nPage 4\n[4-1] (background) ギルド\n[4-2] (dialogue, Gramps) \"引用\"と\\記号\n[4-3] (dialogue, Mira) \n[4-4] (dialogue, Sora) 了解"
+  }
+ ],
+ "estimate": {
+  "input_tokens": 1114,
+  "expected_output_tokens": 175,
+  "max_tokens": 33024
+ },
+ "replies": [
+  {
+   "asked": [
+    "1-1",
+    "1-2",
+    "1-3",
+    "1-4",
+    "2-1",
+    "2-2",
+    "2-3",
+    "2-4",
+    "2-5",
+    "4-1",
+    "4-2",
+    "4-3",
+    "4-4"
+   ],
+   "text": "{\"1-1\": \"Line 1-1\", \"1-2\": \"Line 1-2\", \"1-3\": \"Line 1-3\", \"1-4\": \"Line 1-4\", \"2-1\": \"Line 2-1\", \"2-2\": \"Line 2-2\", \"2-3\": \"Line 2-3\", \"2-4\": \"Line 2-4\", \"2-5\": \"Line 2-5\", \"4-1\": \"Line 4-1\", \"4-2\": \"Line 4-2\", \"4-3\": \"Line 4-3\", \"4-4\": \"Line 4-4\"}",
+   "parse": "ok",
+   "pairs": [
+    [
+     "1-1",
+     "Line 1-1"
+    ],
+    [
+     "1-2",
+     "Line 1-2"
+    ],
+    [
+     "1-3",
+     "Line 1-3"
+    ],
+    [
+     "1-4",
+     "Line 1-4"
+    ],
+    [
+     "2-1",
+     "Line 2-1"
+    ],
+    [
+     "2-2",
+     "Line 2-2"
+    ],
+    [
+     "2-3",
+     "Line 2-3"
+    ],
+    [
+     "2-4",
+     "Line 2-4"
+    ],
+    [
+     "2-5",
+     "Line 2-5"
+    ],
+    [
+     "4-1",
+     "Line 4-1"
+    ],
+    [
+     "4-2",
+     "Line 4-2"
+    ],
+    [
+     "4-3",
+     "Line 4-3"
+    ],
+    [
+     "4-4",
+     "Line 4-4"
+    ]
+   ],
+   "accepted": {
+    "1-1": "Line 1-1",
+    "1-2": "Line 1-2",
+    "1-3": "Line 1-3",
+    "1-4": "Line 1-4",
+    "2-1": "Line 2-1",
+    "2-2": "Line 2-2",
+    "2-3": "Line 2-3",
+    "2-4": "Line 2-4",
+    "2-5": "Line 2-5",
+    "4-1": "Line 4-1",
+    "4-2": "Line 4-2",
+    "4-3": "Line 4-3",
+    "4-4": "Line 4-4"
+   },
+   "validation": {
+    "parse": "ok",
+    "expected": 13,
+    "accepted": 13,
+    "missing": [],
+    "empty": [],
+    "invalid": [],
+    "duplicate": [],
+    "extra": [],
+    "unnamed": []
+   },
+   "problems": "no usable lines",
+   "repair": "Your reply didn't give a usable translation for some lines (no usable lines). Translate just these lines, each in its own entry, and reply with only a JSON object that maps each of these IDs to its English translation:\n\n"
+  },
+  {
+   "asked": [
+    "1-1",
+    "1-2",
+    "1-3",
+    "1-4",
+    "2-1",
+    "2-2",
+    "2-3",
+    "2-4",
+    "2-5",
+    "4-1",
+    "4-2",
+    "4-3",
+    "4-4"
+   ],
+   "text": "```json\n{\"[1-1]\": \"Wake up, Kai!\", \" 1-2 \": \"  Still sleepy...  \", \"1-3\": \"\", \"1-4\": 42,\n \"2-1\": \"Who?\", \"2-1\": \"Who's there?\", \"2-2\": \"One, two!\", \"2-2\": \"One, two!\", \"9-9\": \"extra\",\n \"4-3\": \"\", \"translations\": \"no\"}\n```",
+   "parse": "ok",
+   "pairs": [
+    [
+     "[1-1]",
+     "Wake up, Kai!"
+    ],
+    [
+     " 1-2 ",
+     "  Still sleepy...  "
+    ],
+    [
+     "1-3",
+     ""
+    ],
+    [
+     "1-4",
+     42
+    ],
+    [
+     "2-1",
+     "Who?"
+    ],
+    [
+     "2-1",
+     "Who's there?"
+    ],
+    [
+     "2-2",
+     "One, two!"
+    ],
+    [
+     "2-2",
+     "One, two!"
+    ],
+    [
+     "9-9",
+     "extra"
+    ],
+    [
+     "4-3",
+     ""
+    ],
+    [
+     "translations",
+     "no"
+    ]
+   ],
+   "accepted": {
+    "1-1": "Wake up, Kai!",
+    "1-2": "Still sleepy...",
+    "2-2": "One, two!",
+    "4-3": ""
+   },
+   "validation": {
+    "parse": "ok",
+    "expected": 13,
+    "accepted": 4,
+    "missing": [
+     "2-3",
+     "2-4",
+     "2-5",
+     "4-1",
+     "4-2",
+     "4-4"
+    ],
+    "empty": [
+     "1-3"
+    ],
+    "invalid": [
+     "1-4"
+    ],
+    "duplicate": [
+     "2-1"
+    ],
+    "extra": [
+     "9-9",
+     "translations"
+    ],
+    "unnamed": []
+   },
+   "problems": "missing: 2-3, 2-4, 2-5, 4-1, 4-2, 4-4; blank: 1-3; not text: 1-4; given twice: 2-1; IDs that don't exist: 9-9, translations",
+   "repair": "Your reply didn't give a usable translation for some lines (missing: 2-3, 2-4, 2-5, 4-1, 4-2, 4-4; blank: 1-3; not text: 1-4; given twice: 2-1; IDs that don't exist: 9-9, translations). Translate just these lines, each in its own entry, and reply with only a JSON object that maps each of these IDs to its English translation:\n\nPage 1\n[1-3] (narration) 翌朝\n[1-4] (sfx) ドン\n\nPage 2\n[2-1] (dialogue, unknown speaker) 誰だ？\n[2-3] (dialogue, unknown speaker; about: Mira) あいつは来ない\n[2-4] (offpanel, Sora; to: カイ; about: Gramps, nobody) 星剣《ほしのつるぎ》を\n持ってこい\n[2-5] (dialogue, カイ) ……\n\nPage 4\n[4-1] (background) ギルド\n[4-2] (dialogue, Gramps) \"引用\"と\\記号\n[4-4] (dialogue, Sora) 了解"
+  },
+  {
+   "asked": [
+    "1-1",
+    "1-2",
+    "1-3",
+    "1-4",
+    "2-1",
+    "2-2",
+    "2-3",
+    "2-4",
+    "2-5",
+    "4-1",
+    "4-2",
+    "4-3",
+    "4-4"
+   ],
+   "text": "{\"translations\": {\"1-1\": \"Wake up!\", \"1-2\": \"So sleepy...\"}}",
+   "parse": "ok",
+   "pairs": [
+    [
+     "1-1",
+     "Wake up!"
+    ],
+    [
+     "1-2",
+     "So sleepy..."
+    ]
+   ],
+   "accepted": {
+    "1-1": "Wake up!",
+    "1-2": "So sleepy..."
+   },
+   "validation": {
+    "parse": "ok",
+    "expected": 13,
+    "accepted": 2,
+    "missing": [
+     "1-3",
+     "1-4",
+     "2-1",
+     "2-2",
+     "2-3",
+     "2-4",
+     "2-5",
+     "4-1",
+     "4-2",
+     "4-3",
+     "4-4"
+    ],
+    "empty": [],
+    "invalid": [],
+    "duplicate": [],
+    "extra": [],
+    "unnamed": []
+   },
+   "problems": "missing: 1-3, 1-4, 2-1, 2-2, 2-3, 2-4, 2-5, 4-1, 4-2, 4-3, 4-4",
+   "repair": "Your reply didn't give a usable translation for some lines (missing: 1-3, 1-4, 2-1, 2-2, 2-3, 2-4, 2-5, 4-1, 4-2, 4-3, 4-4). Translate just these lines, each in its own entry, and reply with only a JSON object that maps each of these IDs to its English translation:\n\nPage 1\n[1-3] (narration) 翌朝\n[1-4] (sfx) ドン\n\nPage 2\n[2-1] (dialogue, unknown speaker) 誰だ？\n[2-2] (dialogue, several speakers; to: Mira, カイ) せーの！\n[2-3] (dialogue, unknown speaker; about: Mira) あいつは来ない\n[2-4] (offpanel, Sora; to: カイ; about: Gramps, nobody) 星剣《ほしのつるぎ》を\n持ってこい\n[2-5] (dialogue, カイ) ……\n\nPage 4\n[4-1] (background) ギルド\n[4-2] (dialogue, Gramps) \"引用\"と\\記号\n[4-3] (dialogue, Mira) \n[4-4] (dialogue, Sora) 了解"
+  },
+  {
+   "asked": [
+    "1-1",
+    "1-2",
+    "1-3",
+    "1-4",
+    "2-1",
+    "2-2",
+    "2-3",
+    "2-4",
+    "2-5",
+    "4-1",
+    "4-2",
+    "4-3",
+    "4-4"
+   ],
+   "text": "{\"1-1\": \"Wake up!\", \"1-2\": \"So \\\"sleepy\\\"...\", \"1-3\": \"The next morn",
+   "parse": "salvaged",
+   "pairs": [
+    [
+     "1-1",
+     "Wake up!"
+    ],
+    [
+     "1-2",
+     "So \"sleepy\"..."
+    ]
+   ],
+   "accepted": {
+    "1-1": "Wake up!",
+    "1-2": "So \"sleepy\"..."
+   },
+   "validation": {
+    "parse": "salvaged",
+    "expected": 13,
+    "accepted": 2,
+    "missing": [
+     "1-3",
+     "1-4",
+     "2-1",
+     "2-2",
+     "2-3",
+     "2-4",
+     "2-5",
+     "4-1",
+     "4-2",
+     "4-3",
+     "4-4"
+    ],
+    "empty": [],
+    "invalid": [],
+    "duplicate": [],
+    "extra": [],
+    "unnamed": []
+   },
+   "problems": "missing: 1-3, 1-4, 2-1, 2-2, 2-3, 2-4, 2-5, 4-1, 4-2, 4-3, 4-4",
+   "repair": "Your reply didn't give a usable translation for some lines (missing: 1-3, 1-4, 2-1, 2-2, 2-3, 2-4, 2-5, 4-1, 4-2, 4-3, 4-4). Translate just these lines, each in its own entry, and reply with only a JSON object that maps each of these IDs to its English translation:\n\nPage 1\n[1-3] (narration) 翌朝\n[1-4] (sfx) ドン\n\nPage 2\n[2-1] (dialogue, unknown speaker) 誰だ？\n[2-2] (dialogue, several speakers; to: Mira, カイ) せーの！\n[2-3] (dialogue, unknown speaker; about: Mira) あいつは来ない\n[2-4] (offpanel, Sora; to: カイ; about: Gramps, nobody) 星剣《ほしのつるぎ》を\n持ってこい\n[2-5] (dialogue, カイ) ……\n\nPage 4\n[4-1] (background) ギルド\n[4-2] (dialogue, Gramps) \"引用\"と\\記号\n[4-3] (dialogue, Mira) \n[4-4] (dialogue, Sora) 了解"
+  },
+  {
+   "asked": [
+    "1-1",
+    "1-2",
+    "1-3",
+    "1-4",
+    "2-1",
+    "2-2",
+    "2-3",
+    "2-4",
+    "2-5",
+    "4-1",
+    "4-2",
+    "4-3",
+    "4-4"
+   ],
+   "text": "I can't translate this chapter.",
+   "parse": "failed",
+   "pairs": [],
+   "accepted": {},
+   "validation": {
+    "parse": "failed",
+    "expected": 13,
+    "accepted": 0,
+    "missing": [
+     "1-1",
+     "1-2",
+     "1-3",
+     "1-4",
+     "2-1",
+     "2-2",
+     "2-3",
+     "2-4",
+     "2-5",
+     "4-1",
+     "4-2",
+     "4-3",
+     "4-4"
+    ],
+    "empty": [],
+    "invalid": [],
+    "duplicate": [],
+    "extra": [],
+    "unnamed": []
+   },
+   "problems": "the reply wasn't a JSON object; missing: 1-1, 1-2, 1-3, 1-4, 2-1, 2-2, 2-3, 2-4, 2-5, 4-1, 4-2, 4-3 and 1 more",
+   "repair": "Your reply didn't give a usable translation for some lines (the reply wasn't a JSON object; missing: 1-1, 1-2, 1-3, 1-4, 2-1, 2-2, 2-3, 2-4, 2-5, 4-1, 4-2, 4-3 and 1 more). Translate just these lines, each in its own entry, and reply with only a JSON object that maps each of these IDs to its English translation:\n\nPage 1\n[1-1] (dialogue, Mira; to: カイ) カイ、起きて！\n[1-2] (thought, カイ) （まだ眠い…）\n[1-3] (narration) 翌朝\n[1-4] (sfx) ドン\n\nPage 2\n[2-1] (dialogue, unknown speaker) 誰だ？\n[2-2] (dialogue, several speakers; to: Mira, カイ) せーの！\n[2-3] (dialogue, unknown speaker; about: Mira) あいつは来ない\n[2-4] (offpanel, Sora; to: カイ; about: Gramps, nobody) 星剣《ほしのつるぎ》を\n持ってこい\n[2-5] (dialogue, カイ) ……\n\nPage 4\n[4-1] (background) ギルド\n[4-2] (dialogue, Gramps) \"引用\"と\\記号\n[4-3] (dialogue, Mira) \n[4-4] (dialogue, Sora) 了解"
+  },
+  {
+   "asked": [
+    "1-1"
+   ],
+   "text": "\"Wake up, Kai!\"",
+   "parse": "salvaged",
+   "pairs": [
+    [
+     "1-1",
+     "Wake up, Kai!"
+    ]
+   ],
+   "accepted": {
+    "1-1": "Wake up, Kai!"
+   },
+   "validation": {
+    "parse": "salvaged",
+    "expected": 1,
+    "accepted": 1,
+    "missing": [],
+    "empty": [],
+    "invalid": [],
+    "duplicate": [],
+    "extra": [],
+    "unnamed": []
+   },
+   "problems": "no usable lines",
+   "repair": "Your reply didn't give a usable translation for some lines (no usable lines). Translate just these lines, each in its own entry, and reply with only a JSON object that maps each of these IDs to its English translation:\n\n"
+  },
+  {
+   "asked": [
+    "1-1"
+   ],
+   "text": "```\n\"Wake up, Kai!\"\n```",
+   "parse": "salvaged",
+   "pairs": [
+    [
+     "1-1",
+     "Wake up, Kai!"
+    ]
+   ],
+   "accepted": {
+    "1-1": "Wake up, Kai!"
+   },
+   "validation": {
+    "parse": "salvaged",
+    "expected": 1,
+    "accepted": 1,
+    "missing": [],
+    "empty": [],
+    "invalid": [],
+    "duplicate": [],
+    "extra": [],
+    "unnamed": []
+   },
+   "problems": "no usable lines",
+   "repair": "Your reply didn't give a usable translation for some lines (no usable lines). Translate just these lines, each in its own entry, and reply with only a JSON object that maps each of these IDs to its English translation:\n\n"
+  },
+  {
+   "asked": [
+    "1-1"
+   ],
+   "text": "Wake up, Kai!",
+   "parse": "failed",
+   "pairs": [],
+   "accepted": {},
+   "validation": {
+    "parse": "failed",
+    "expected": 1,
+    "accepted": 0,
+    "missing": [
+     "1-1"
+    ],
+    "empty": [],
+    "invalid": [],
+    "duplicate": [],
+    "extra": [],
+    "unnamed": []
+   },
+   "problems": "the reply wasn't a JSON object; missing: 1-1",
+   "repair": "Your reply didn't give a usable translation for some lines (the reply wasn't a JSON object; missing: 1-1). Translate just these lines, each in its own entry, and reply with only a JSON object that maps each of these IDs to its English translation:\n\nPage 1\n[1-1] (dialogue, Mira; to: カイ) カイ、起きて！"
+  },
+  {
+   "asked": [
+    "1-1",
+    "1-2"
+   ],
+   "text": "\"Wake up, Kai!\"",
+   "parse": "failed",
+   "pairs": [],
+   "accepted": {},
+   "validation": {
+    "parse": "failed",
+    "expected": 2,
+    "accepted": 0,
+    "missing": [
+     "1-1",
+     "1-2"
+    ],
+    "empty": [],
+    "invalid": [],
+    "duplicate": [],
+    "extra": [],
+    "unnamed": []
+   },
+   "problems": "the reply wasn't a JSON object; missing: 1-1, 1-2",
+   "repair": "Your reply didn't give a usable translation for some lines (the reply wasn't a JSON object; missing: 1-1, 1-2). Translate just these lines, each in its own entry, and reply with only a JSON object that maps each of these IDs to its English translation:\n\nPage 1\n[1-1] (dialogue, Mira; to: カイ) カイ、起きて！\n[1-2] (thought, カイ) （まだ眠い…）"
+  },
+  {
+   "asked": [
+    "1-1",
+    "1-2",
+    "1-3",
+    "1-4",
+    "2-1",
+    "2-2",
+    "2-3",
+    "2-4",
+    "2-5",
+    "4-1",
+    "4-2",
+    "4-3",
+    "4-4"
+   ],
+   "text": "{\"1-1\": \"Caf\\u00e9 time\", \"1-2\": {\"text\": \"nested\"}, \"1-3\": null, \"1-4\": [\"a\"]}",
+   "parse": "ok",
+   "pairs": [
+    [
+     "1-1",
+     "Café time"
+    ],
+    [
+     "1-2",
+     {
+      "text": "nested"
+     }
+    ],
+    [
+     "1-3",
+     null
+    ],
+    [
+     "1-4",
+     [
+      "a"
+     ]
+    ]
+   ],
+   "accepted": {
+    "1-1": "Café time"
+   },
+   "validation": {
+    "parse": "ok",
+    "expected": 13,
+    "accepted": 1,
+    "missing": [
+     "2-1",
+     "2-2",
+     "2-3",
+     "2-4",
+     "2-5",
+     "4-1",
+     "4-2",
+     "4-3",
+     "4-4"
+    ],
+    "empty": [],
+    "invalid": [
+     "1-2",
+     "1-3",
+     "1-4"
+    ],
+    "duplicate": [],
+    "extra": [],
+    "unnamed": []
+   },
+   "problems": "missing: 2-1, 2-2, 2-3, 2-4, 2-5, 4-1, 4-2, 4-3, 4-4; not text: 1-2, 1-3, 1-4",
+   "repair": "Your reply didn't give a usable translation for some lines (missing: 2-1, 2-2, 2-3, 2-4, 2-5, 4-1, 4-2, 4-3, 4-4; not text: 1-2, 1-3, 1-4). Translate just these lines, each in its own entry, and reply with only a JSON object that maps each of these IDs to its English translation:\n\nPage 1\n[1-2] (thought, カイ) （まだ眠い…）\n[1-3] (narration) 翌朝\n[1-4] (sfx) ドン\n\nPage 2\n[2-1] (dialogue, unknown speaker) 誰だ？\n[2-2] (dialogue, several speakers; to: Mira, カイ) せーの！\n[2-3] (dialogue, unknown speaker; about: Mira) あいつは来ない\n[2-4] (offpanel, Sora; to: カイ; about: Gramps, nobody) 星剣《ほしのつるぎ》を\n持ってこい\n[2-5] (dialogue, カイ) ……\n\nPage 4\n[4-1] (background) ギルド\n[4-2] (dialogue, Gramps) \"引用\"と\\記号\n[4-3] (dialogue, Mira) \n[4-4] (dialogue, Sora) 了解"
+  },
+  {
+   "asked": [
+    "1-1",
+    "1-2",
+    "1-3",
+    "1-4",
+    "2-1",
+    "2-2",
+    "2-3",
+    "2-4",
+    "2-5",
+    "4-1",
+    "4-2",
+    "4-3",
+    "4-4"
+   ],
+   "text": "{}",
+   "parse": "ok",
+   "pairs": [],
+   "accepted": {},
+   "validation": {
+    "parse": "ok",
+    "expected": 13,
+    "accepted": 0,
+    "missing": [
+     "1-1",
+     "1-2",
+     "1-3",
+     "1-4",
+     "2-1",
+     "2-2",
+     "2-3",
+     "2-4",
+     "2-5",
+     "4-1",
+     "4-2",
+     "4-3",
+     "4-4"
+    ],
+    "empty": [],
+    "invalid": [],
+    "duplicate": [],
+    "extra": [],
+    "unnamed": []
+   },
+   "problems": "missing: 1-1, 1-2, 1-3, 1-4, 2-1, 2-2, 2-3, 2-4, 2-5, 4-1, 4-2, 4-3 and 1 more",
+   "repair": "Your reply didn't give a usable translation for some lines (missing: 1-1, 1-2, 1-3, 1-4, 2-1, 2-2, 2-3, 2-4, 2-5, 4-1, 4-2, 4-3 and 1 more). Translate just these lines, each in its own entry, and reply with only a JSON object that maps each of these IDs to its English translation:\n\nPage 1\n[1-1] (dialogue, Mira; to: カイ) カイ、起きて！\n[1-2] (thought, カイ) （まだ眠い…）\n[1-3] (narration) 翌朝\n[1-4] (sfx) ドン\n\nPage 2\n[2-1] (dialogue, unknown speaker) 誰だ？\n[2-2] (dialogue, several speakers; to: Mira, カイ) せーの！\n[2-3] (dialogue, unknown speaker; about: Mira) あいつは来ない\n[2-4] (offpanel, Sora; to: カイ; about: Gramps, nobody) 星剣《ほしのつるぎ》を\n持ってこい\n[2-5] (dialogue, カイ) ……\n\nPage 4\n[4-1] (background) ギルド\n[4-2] (dialogue, Gramps) \"引用\"と\\記号\n[4-3] (dialogue, Mira) \n[4-4] (dialogue, Sora) 了解"
+  },
+  {
+   "asked": [
+    "1-1",
+    "1-2",
+    "1-3",
+    "1-4",
+    "2-1",
+    "2-2",
+    "2-3",
+    "2-4",
+    "2-5",
+    "4-1",
+    "4-2",
+    "4-3",
+    "4-4"
+   ],
+   "text": null,
+   "parse": "failed",
+   "pairs": [],
+   "accepted": {},
+   "validation": {
+    "parse": "failed",
+    "expected": 13,
+    "accepted": 0,
+    "missing": [
+     "1-1",
+     "1-2",
+     "1-3",
+     "1-4",
+     "2-1",
+     "2-2",
+     "2-3",
+     "2-4",
+     "2-5",
+     "4-1",
+     "4-2",
+     "4-3",
+     "4-4"
+    ],
+    "empty": [],
+    "invalid": [],
+    "duplicate": [],
+    "extra": [],
+    "unnamed": []
+   },
+   "problems": "the reply wasn't a JSON object; missing: 1-1, 1-2, 1-3, 1-4, 2-1, 2-2, 2-3, 2-4, 2-5, 4-1, 4-2, 4-3 and 1 more",
+   "repair": "Your reply didn't give a usable translation for some lines (the reply wasn't a JSON object; missing: 1-1, 1-2, 1-3, 1-4, 2-1, 2-2, 2-3, 2-4, 2-5, 4-1, 4-2, 4-3 and 1 more). Translate just these lines, each in its own entry, and reply with only a JSON object that maps each of these IDs to its English translation:\n\nPage 1\n[1-1] (dialogue, Mira; to: カイ) カイ、起きて！\n[1-2] (thought, カイ) （まだ眠い…）\n[1-3] (narration) 翌朝\n[1-4] (sfx) ドン\n\nPage 2\n[2-1] (dialogue, unknown speaker) 誰だ？\n[2-2] (dialogue, several speakers; to: Mira, カイ) せーの！\n[2-3] (dialogue, unknown speaker; about: Mira) あいつは来ない\n[2-4] (offpanel, Sora; to: カイ; about: Gramps, nobody) 星剣《ほしのつるぎ》を\n持ってこい\n[2-5] (dialogue, カイ) ……\n\nPage 4\n[4-1] (background) ギルド\n[4-2] (dialogue, Gramps) \"引用\"と\\記号\n[4-3] (dialogue, Mira) \n[4-4] (dialogue, Sora) 了解"
+  },
+  {
+   "asked": [
+    "1-1",
+    "1-2",
+    "1-3",
+    "1-4",
+    "2-1",
+    "2-2",
+    "2-3",
+    "2-4",
+    "2-5",
+    "4-1",
+    "4-2",
+    "4-3",
+    "4-4"
+   ],
+   "text": "{\"1-1\": \"a\", \"1-2\": \"b\"} and {\"1-3\": \"c\"}",
+   "parse": "salvaged",
+   "pairs": [
+    [
+     "1-1",
+     "a"
+    ],
+    [
+     "1-2",
+     "b"
+    ],
+    [
+     "1-3",
+     "c"
+    ]
+   ],
+   "accepted": {
+    "1-1": "a",
+    "1-2": "b",
+    "1-3": "c"
+   },
+   "validation": {
+    "parse": "salvaged",
+    "expected": 13,
+    "accepted": 3,
+    "missing": [
+     "1-4",
+     "2-1",
+     "2-2",
+     "2-3",
+     "2-4",
+     "2-5",
+     "4-1",
+     "4-2",
+     "4-3",
+     "4-4"
+    ],
+    "empty": [],
+    "invalid": [],
+    "duplicate": [],
+    "extra": [],
+    "unnamed": []
+   },
+   "problems": "missing: 1-4, 2-1, 2-2, 2-3, 2-4, 2-5, 4-1, 4-2, 4-3, 4-4",
+   "repair": "Your reply didn't give a usable translation for some lines (missing: 1-4, 2-1, 2-2, 2-3, 2-4, 2-5, 4-1, 4-2, 4-3, 4-4). Translate just these lines, each in its own entry, and reply with only a JSON object that maps each of these IDs to its English translation:\n\nPage 1\n[1-4] (sfx) ドン\n\nPage 2\n[2-1] (dialogue, unknown speaker) 誰だ？\n[2-2] (dialogue, several speakers; to: Mira, カイ) せーの！\n[2-3] (dialogue, unknown speaker; about: Mira) あいつは来ない\n[2-4] (offpanel, Sora; to: カイ; about: Gramps, nobody) 星剣《ほしのつるぎ》を\n持ってこい\n[2-5] (dialogue, カイ) ……\n\nPage 4\n[4-1] (background) ギルド\n[4-2] (dialogue, Gramps) \"引用\"と\\記号\n[4-3] (dialogue, Mira) \n[4-4] (dialogue, Sora) 了解"
+  },
+  {
+   "asked": [
+    "2-4"
+   ],
+   "text": "{\"2-4\": {\"error\": \"pronoun\", \"text\": \"Bring the Star Blade\"}}",
+   "parse": "ok",
+   "pairs": [
+    [
+     "2-4",
+     {
+      "error": "pronoun",
+      "text": "Bring the Star Blade"
+     }
+    ]
+   ],
+   "accepted": {},
+   "validation": {
+    "parse": "ok",
+    "expected": 1,
+    "accepted": 0,
+    "missing": [],
+    "empty": [],
+    "invalid": [
+     "2-4"
+    ],
+    "duplicate": [],
+    "extra": [],
+    "unnamed": []
+   },
+   "problems": "not text: 2-4",
+   "repair": "Your reply didn't give a usable translation for some lines (not text: 2-4). Translate just these lines, each in its own entry, and reply with only a JSON object that maps each of these IDs to its English translation:\n\nPage 2\n[2-4] (offpanel, Sora; to: カイ; about: Gramps, nobody) 星剣《ほしのつるぎ》を\n持ってこい"
+  }
+ ],
+ "pass": {
+  "replies": [
+   "{\"1-1\": \"EN 1-1\", \"1-2\": \"EN 1-2\", \"1-3\": \"EN 1-3\", \"1-4\": \"EN 1-4\", \"2-1\": \"EN 2-1\", \"2-3\": \"EN 2-3\", \"2-5\": \"EN 2-5\", \"4-1\": \"EN 4-1\", \"4-3\": \"EN 4-3\", \"4-4\": \"EN 4-4\", \"4-2\": \" \"}",
+   null,
+   "{\"2-2\": \"One, two!\", \"2-4\": \"Bring the\\nStar Blade\", \"4-2\": \"Quote\"}"
+  ],
+  "calls": [
+   {
+    "messages": [
+     {
+      "role": "system",
+      "content": "You are an expert Japanese-to-English manga translator. Your translations are lettered into the original speech bubbles, so they must read naturally as English comics.\n\nYou get Japanese text from a manga as numbered lines, in reading order and grouped by page. Each line is one block of lettered text: a speech bubble, a thought, a caption, a sound effect or a sign. A reading in 《》 right after a word is its furigana.\n\nAfter each line's ID, in parentheses, come its tags: what kind of text the line is and, where known, who says or thinks it, then after \"to:\" who it's said to, and after \"about:\" who it talks about, as in (dialogue, Taro; to: Hana; about: Jiro), (thought, Taro) or (sfx). A person confirmed these, so trust them over your own reading of the line. dialogue is said out loud; thought is the speaker thinking to themselves, not said to anyone; narration is a caption; background is text drawn into the scene; offpanel is said by someone outside the panel; sfx is a sound effect. \"unknown speaker\" and \"several speakers\" mean what they say. \"to:\" names who the line is said to, so who \"you\" is. \"about:\" names who the line talks about in the third person: where its he, she, him, her or unstated subject is neither the speaker nor the one spoken to, it means one of them, so match their gender. Never copy the tags or their parentheses into the English.\n\nBefore the lines come the series notes: the series' characters, each with their English name, Japanese names (and how they're read, where given), gender and a note, and its terms, each with its Japanese, English and a note. The person translating the series wrote them, so they are confirmed. Follow them:\n- Use each character's English name and each term's English from the notes every time they come up, and follow their notes.\n- Use he, she and other pronouns that match the characters' genders in the notes. The tags say who a line is said to and about.\n- Furigana usually only shows how a word is read: translate the word as usual.\n\nRules:\n- Translate every line into its own entry, keyed by its ID. Never merge lines, split a line, skip a line or move text from one line to another. When a sentence runs across several bubbles, split the English at the same points.\n- Keep translations concise, so they fit their bubbles.\n- Translate sound effects as English sound effects.\n- A line of only punctuation, such as …… or ！？, stays punctuation in English (\"...\" or \"!?\").\n- Reply with only a JSON object that maps every line ID to its English translation as a string, using exactly the IDs given. No notes, comments or Markdown.\n\nExample reply for lines 3-1 and 3-2:\n{\"3-1\": \"You actually came?!\", \"3-2\": \"Of course I did.\"}"
+     },
+     {
+      "role": "user",
+      "content": "The series notes:\n\nCharacters:\n- Mira (ミラ, ミラ・ベル): female; the healer; calls herself 私\n- カイ (no English name chosen yet) (カイ; read かい): male\n- Sora (ソラ): gender unknown\n- Gramps (じいさん): nonbinary; keeps the shop\nTerms:\n- 星剣, 星の剣: Star Blade (Mira's weapon)\n- ギルド: (no English chosen yet)\n- 宿屋: (no English chosen yet) (a rest stop)\n\nA whole manga chapter, 3 pages with text:\n\nPage 1\n[1-1] (dialogue, Mira; to: カイ) カイ、起きて！\n[1-2] (thought, カイ) （まだ眠い…）\n[1-3] (narration) 翌朝\n[1-4] (sfx) ドン\n\nPage 2\n[2-1] (dialogue, unknown speaker) 誰だ？\n[2-2] (dialogue, several speakers; to: Mira, カイ) せーの！\n[2-3] (dialogue, unknown speaker; about: Mira) あいつは来ない\n[2-4] (offpanel, Sora; to: カイ; about: Gramps, nobody) 星剣《ほしのつるぎ》を\n持ってこい\n[2-5] (dialogue, カイ) ……\n\nPage 4\n[4-1] (background) ギルド\n[4-2] (dialogue, Gramps) \"引用\"と\\記号\n[4-3] (dialogue, Mira) \n[4-4] (dialogue, Sora) 了解"
+     }
+    ],
+    "expected_output_tokens": 175,
+    "max_tokens": 33024,
+    "inputs": {
+     "series": "parity",
+     "chapter": "ch01",
+     "pages": [
+      1,
+      2,
+      4
+     ],
+     "lines": {
+      "1-1": "00000000-0000-7000-8000-000000000001",
+      "1-2": "00000000-0000-7000-8000-000000000002",
+      "1-3": "00000000-0000-7000-8000-000000000003",
+      "1-4": "00000000-0000-7000-8000-000000000004",
+      "2-1": "00000000-0000-7000-8000-000000000007",
+      "2-2": "00000000-0000-7000-8000-000000000008",
+      "2-3": "00000000-0000-7000-8000-000000000009",
+      "2-4": "00000000-0000-7000-8000-000000000010",
+      "2-5": "00000000-0000-7000-8000-000000000011",
+      "4-1": "00000000-0000-7000-8000-000000000012",
+      "4-2": "00000000-0000-7000-8000-000000000013",
+      "4-3": "00000000-0000-7000-8000-000000000014",
+      "4-4": "00000000-0000-7000-8000-000000000015"
+     }
+    },
+    "attempt": 1,
+    "stage": "translate"
+   },
+   {
+    "messages": [
+     {
+      "role": "system",
+      "content": "You are an expert Japanese-to-English manga translator. Your translations are lettered into the original speech bubbles, so they must read naturally as English comics.\n\nYou get Japanese text from a manga as numbered lines, in reading order and grouped by page. Each line is one block of lettered text: a speech bubble, a thought, a caption, a sound effect or a sign. A reading in 《》 right after a word is its furigana.\n\nAfter each line's ID, in parentheses, come its tags: what kind of text the line is and, where known, who says or thinks it, then after \"to:\" who it's said to, and after \"about:\" who it talks about, as in (dialogue, Taro; to: Hana; about: Jiro), (thought, Taro) or (sfx). A person confirmed these, so trust them over your own reading of the line. dialogue is said out loud; thought is the speaker thinking to themselves, not said to anyone; narration is a caption; background is text drawn into the scene; offpanel is said by someone outside the panel; sfx is a sound effect. \"unknown speaker\" and \"several speakers\" mean what they say. \"to:\" names who the line is said to, so who \"you\" is. \"about:\" names who the line talks about in the third person: where its he, she, him, her or unstated subject is neither the speaker nor the one spoken to, it means one of them, so match their gender. Never copy the tags or their parentheses into the English.\n\nBefore the lines come the series notes: the series' characters, each with their English name, Japanese names (and how they're read, where given), gender and a note, and its terms, each with its Japanese, English and a note. The person translating the series wrote them, so they are confirmed. Follow them:\n- Use each character's English name and each term's English from the notes every time they come up, and follow their notes.\n- Use he, she and other pronouns that match the characters' genders in the notes. The tags say who a line is said to and about.\n- Furigana usually only shows how a word is read: translate the word as usual.\n\nRules:\n- Translate every line into its own entry, keyed by its ID. Never merge lines, split a line, skip a line or move text from one line to another. When a sentence runs across several bubbles, split the English at the same points.\n- Keep translations concise, so they fit their bubbles.\n- Translate sound effects as English sound effects.\n- A line of only punctuation, such as …… or ！？, stays punctuation in English (\"...\" or \"!?\").\n- Reply with only a JSON object that maps every line ID to its English translation as a string, using exactly the IDs given. No notes, comments or Markdown.\n\nExample reply for lines 3-1 and 3-2:\n{\"3-1\": \"You actually came?!\", \"3-2\": \"Of course I did.\"}"
+     },
+     {
+      "role": "user",
+      "content": "The series notes:\n\nCharacters:\n- Mira (ミラ, ミラ・ベル): female; the healer; calls herself 私\n- カイ (no English name chosen yet) (カイ; read かい): male\n- Sora (ソラ): gender unknown\n- Gramps (じいさん): nonbinary; keeps the shop\nTerms:\n- 星剣, 星の剣: Star Blade (Mira's weapon)\n- ギルド: (no English chosen yet)\n- 宿屋: (no English chosen yet) (a rest stop)\n\nA whole manga chapter, 3 pages with text:\n\nPage 1\n[1-1] (dialogue, Mira; to: カイ) カイ、起きて！\n[1-2] (thought, カイ) （まだ眠い…）\n[1-3] (narration) 翌朝\n[1-4] (sfx) ドン\n\nPage 2\n[2-1] (dialogue, unknown speaker) 誰だ？\n[2-2] (dialogue, several speakers; to: Mira, カイ) せーの！\n[2-3] (dialogue, unknown speaker; about: Mira) あいつは来ない\n[2-4] (offpanel, Sora; to: カイ; about: Gramps, nobody) 星剣《ほしのつるぎ》を\n持ってこい\n[2-5] (dialogue, カイ) ……\n\nPage 4\n[4-1] (background) ギルド\n[4-2] (dialogue, Gramps) \"引用\"と\\記号\n[4-3] (dialogue, Mira) \n[4-4] (dialogue, Sora) 了解"
+     },
+     {
+      "role": "assistant",
+      "content": "{\"1-1\": \"EN 1-1\", \"1-2\": \"EN 1-2\", \"1-3\": \"EN 1-3\", \"1-4\": \"EN 1-4\", \"2-1\": \"EN 2-1\", \"2-3\": \"EN 2-3\", \"2-5\": \"EN 2-5\", \"4-1\": \"EN 4-1\", \"4-3\": \"EN 4-3\", \"4-4\": \"EN 4-4\", \"4-2\": \" \"}"
+     },
+     {
+      "role": "user",
+      "content": "Your reply didn't give a usable translation for some lines (missing: 2-2, 2-4; blank: 4-2). Translate just these lines, each in its own entry, and reply with only a JSON object that maps each of these IDs to its English translation:\n\nPage 2\n[2-2] (dialogue, several speakers; to: Mira, カイ) せーの！\n[2-4] (offpanel, Sora; to: カイ; about: Gramps, nobody) 星剣《ほしのつるぎ》を\n持ってこい\n\nPage 4\n[4-2] (dialogue, Gramps) \"引用\"と\\記号"
+     }
+    ],
+    "expected_output_tokens": 52,
+    "max_tokens": 33024,
+    "inputs": {
+     "series": "parity",
+     "chapter": "ch01",
+     "pages": [
+      1,
+      2,
+      4
+     ],
+     "lines": {
+      "2-2": "00000000-0000-7000-8000-000000000008",
+      "2-4": "00000000-0000-7000-8000-000000000010",
+      "4-2": "00000000-0000-7000-8000-000000000013"
+     }
+    },
+    "attempt": 2,
+    "stage": "translate"
+   },
+   {
+    "messages": [
+     {
+      "role": "system",
+      "content": "You are an expert Japanese-to-English manga translator. Your translations are lettered into the original speech bubbles, so they must read naturally as English comics.\n\nYou get Japanese text from a manga as numbered lines, in reading order and grouped by page. Each line is one block of lettered text: a speech bubble, a thought, a caption, a sound effect or a sign. A reading in 《》 right after a word is its furigana.\n\nAfter each line's ID, in parentheses, come its tags: what kind of text the line is and, where known, who says or thinks it, then after \"to:\" who it's said to, and after \"about:\" who it talks about, as in (dialogue, Taro; to: Hana; about: Jiro), (thought, Taro) or (sfx). A person confirmed these, so trust them over your own reading of the line. dialogue is said out loud; thought is the speaker thinking to themselves, not said to anyone; narration is a caption; background is text drawn into the scene; offpanel is said by someone outside the panel; sfx is a sound effect. \"unknown speaker\" and \"several speakers\" mean what they say. \"to:\" names who the line is said to, so who \"you\" is. \"about:\" names who the line talks about in the third person: where its he, she, him, her or unstated subject is neither the speaker nor the one spoken to, it means one of them, so match their gender. Never copy the tags or their parentheses into the English.\n\nBefore the lines come the series notes: the series' characters, each with their English name, Japanese names (and how they're read, where given), gender and a note, and its terms, each with its Japanese, English and a note. The person translating the series wrote them, so they are confirmed. Follow them:\n- Use each character's English name and each term's English from the notes every time they come up, and follow their notes.\n- Use he, she and other pronouns that match the characters' genders in the notes. The tags say who a line is said to and about.\n- Furigana usually only shows how a word is read: translate the word as usual.\n\nRules:\n- Translate every line into its own entry, keyed by its ID. Never merge lines, split a line, skip a line or move text from one line to another. When a sentence runs across several bubbles, split the English at the same points.\n- Keep translations concise, so they fit their bubbles.\n- Translate sound effects as English sound effects.\n- A line of only punctuation, such as …… or ！？, stays punctuation in English (\"...\" or \"!?\").\n- Reply with only a JSON object that maps every line ID to its English translation as a string, using exactly the IDs given. No notes, comments or Markdown.\n\nExample reply for lines 3-1 and 3-2:\n{\"3-1\": \"You actually came?!\", \"3-2\": \"Of course I did.\"}"
+     },
+     {
+      "role": "user",
+      "content": "The series notes:\n\nCharacters:\n- Mira (ミラ, ミラ・ベル): female; the healer; calls herself 私\n- カイ (no English name chosen yet) (カイ; read かい): male\n- Sora (ソラ): gender unknown\n- Gramps (じいさん): nonbinary; keeps the shop\nTerms:\n- 星剣, 星の剣: Star Blade (Mira's weapon)\n- ギルド: (no English chosen yet)\n- 宿屋: (no English chosen yet) (a rest stop)\n\nA whole manga chapter, 3 pages with text:\n\nPage 1\n[1-1] (dialogue, Mira; to: カイ) カイ、起きて！\n[1-2] (thought, カイ) （まだ眠い…）\n[1-3] (narration) 翌朝\n[1-4] (sfx) ドン\n\nPage 2\n[2-1] (dialogue, unknown speaker) 誰だ？\n[2-2] (dialogue, several speakers; to: Mira, カイ) せーの！\n[2-3] (dialogue, unknown speaker; about: Mira) あいつは来ない\n[2-4] (offpanel, Sora; to: カイ; about: Gramps, nobody) 星剣《ほしのつるぎ》を\n持ってこい\n[2-5] (dialogue, カイ) ……\n\nPage 4\n[4-1] (background) ギルド\n[4-2] (dialogue, Gramps) \"引用\"と\\記号\n[4-3] (dialogue, Mira) \n[4-4] (dialogue, Sora) 了解"
+     },
+     {
+      "role": "assistant",
+      "content": "{\"1-1\": \"EN 1-1\", \"1-2\": \"EN 1-2\", \"1-3\": \"EN 1-3\", \"1-4\": \"EN 1-4\", \"2-1\": \"EN 2-1\", \"2-3\": \"EN 2-3\", \"2-5\": \"EN 2-5\", \"4-1\": \"EN 4-1\", \"4-3\": \"EN 4-3\", \"4-4\": \"EN 4-4\", \"4-2\": \" \"}"
+     },
+     {
+      "role": "user",
+      "content": "Your reply didn't give a usable translation for some lines (missing: 2-2, 2-4; blank: 4-2). Translate just these lines, each in its own entry, and reply with only a JSON object that maps each of these IDs to its English translation:\n\nPage 2\n[2-2] (dialogue, several speakers; to: Mira, カイ) せーの！\n[2-4] (offpanel, Sora; to: カイ; about: Gramps, nobody) 星剣《ほしのつるぎ》を\n持ってこい\n\nPage 4\n[4-2] (dialogue, Gramps) \"引用\"と\\記号"
+     }
+    ],
+    "expected_output_tokens": 52,
+    "max_tokens": 33024,
+    "inputs": {
+     "series": "parity",
+     "chapter": "ch01",
+     "pages": [
+      1,
+      2,
+      4
+     ],
+     "lines": {
+      "2-2": "00000000-0000-7000-8000-000000000008",
+      "2-4": "00000000-0000-7000-8000-000000000010",
+      "4-2": "00000000-0000-7000-8000-000000000013"
+     }
+    },
+    "attempt": 3,
+    "stage": "translate"
+   }
+  ],
+  "out": {
+   "00000000-0000-7000-8000-000000000001": "EN 1-1",
+   "00000000-0000-7000-8000-000000000002": "EN 1-2",
+   "00000000-0000-7000-8000-000000000003": "EN 1-3",
+   "00000000-0000-7000-8000-000000000004": "EN 1-4",
+   "00000000-0000-7000-8000-000000000007": "EN 2-1",
+   "00000000-0000-7000-8000-000000000008": "One, two!",
+   "00000000-0000-7000-8000-000000000009": "EN 2-3",
+   "00000000-0000-7000-8000-000000000010": "Bring the\nStar Blade",
+   "00000000-0000-7000-8000-000000000011": "EN 2-5",
+   "00000000-0000-7000-8000-000000000012": "EN 4-1",
+   "00000000-0000-7000-8000-000000000013": "Quote",
+   "00000000-0000-7000-8000-000000000014": "EN 4-3",
+   "00000000-0000-7000-8000-000000000015": "EN 4-4"
+  },
+  "records": [
+   {
+    "stage": "translate",
+    "model": "anthropic/claude-sonnet-5.5",
+    "input_tokens": null,
+    "output_tokens": null,
+    "cost_usd": null,
+    "seconds": null,
+    "call_id": "0001-translate",
+    "prompt_version": "send@3",
+    "attempt": 1,
+    "failed_ids": 3
+   },
+   {
+    "stage": "translate",
+    "model": "anthropic/claude-sonnet-5.5",
+    "input_tokens": null,
+    "output_tokens": null,
+    "cost_usd": null,
+    "seconds": null,
+    "call_id": "0002-translate",
+    "prompt_version": "send@3",
+    "attempt": 2,
+    "failed_ids": 3
+   },
+   {
+    "stage": "translate",
+    "model": "anthropic/claude-sonnet-5.5",
+    "input_tokens": null,
+    "output_tokens": null,
+    "cost_usd": null,
+    "seconds": null,
+    "call_id": "0003-translate",
+    "prompt_version": "send@3",
+    "attempt": 3,
+    "failed_ids": 0
+   }
+  ]
+ },
+ "switches": {
+  "on,off": {
+   "variant": "send",
+   "prompt": {
+    "id": "send",
+    "version": "3",
+    "sha": "cc5f056c9628",
+    "system": "You are an expert Japanese-to-English manga translator. Your translations are lettered into the original speech bubbles, so they must read naturally as English comics.\n\nYou get Japanese text from a manga as numbered lines, in reading order and grouped by page. Each line is one block of lettered text: a speech bubble, a thought, a caption, a sound effect or a sign. A reading in 《》 right after a word is its furigana.\n\nAfter each line's ID, in parentheses, come its tags: what kind of text the line is and, where known, who says or thinks it, then after \"to:\" who it's said to, and after \"about:\" who it talks about, as in (dialogue, Taro; to: Hana; about: Jiro), (thought, Taro) or (sfx). A person confirmed these, so trust them over your own reading of the line. dialogue is said out loud; thought is the speaker thinking to themselves, not said to anyone; narration is a caption; background is text drawn into the scene; offpanel is said by someone outside the panel; sfx is a sound effect. \"unknown speaker\" and \"several speakers\" mean what they say. \"to:\" names who the line is said to, so who \"you\" is. \"about:\" names who the line talks about in the third person: where its he, she, him, her or unstated subject is neither the speaker nor the one spoken to, it means one of them, so match their gender. Never copy the tags or their parentheses into the English.\n\nBefore the lines come the series notes: the series' characters, each with their English name, Japanese names (and how they're read, where given), gender and a note, and its terms, each with its Japanese, English and a note. The person translating the series wrote them, so they are confirmed. Follow them:\n- Use each character's English name and each term's English from the notes every time they come up, and follow their notes.\n- Use he, she and other pronouns that match the characters' genders in the notes. The tags say who a line is said to and about.\n- Furigana usually only shows how a word is read: translate the word as usual.\n\nRules:\n- Translate every line into its own entry, keyed by its ID. Never merge lines, split a line, skip a line or move text from one line to another. When a sentence runs across several bubbles, split the English at the same points.\n- Keep translations concise, so they fit their bubbles.\n- Translate sound effects as English sound effects.\n- A line of only punctuation, such as …… or ！？, stays punctuation in English (\"...\" or \"!?\").\n- Reply with only a JSON object that maps every line ID to its English translation as a string, using exactly the IDs given. No notes, comments or Markdown.\n\nExample reply for lines 3-1 and 3-2:\n{\"3-1\": \"You actually came?!\", \"3-2\": \"Of course I did.\"}",
+    "repair": "Your reply didn't give a usable translation for some lines ({problems}). Translate just these lines, each in its own entry, and reply with only a JSON object that maps each of these IDs to its English translation:\n\n{lines}"
+   },
+   "lines": [
+    {
+     "id": "1-1",
+     "block_id": "00000000-0000-7000-8000-000000000001",
+     "page": 1,
+     "text": "カイ、起きて！",
+     "tag": "dialogue, Mira; to: カイ"
+    },
+    {
+     "id": "1-2",
+     "block_id": "00000000-0000-7000-8000-000000000002",
+     "page": 1,
+     "text": "（まだ眠い…）",
+     "tag": "thought, カイ"
+    },
+    {
+     "id": "1-3",
+     "block_id": "00000000-0000-7000-8000-000000000003",
+     "page": 1,
+     "text": "翌朝",
+     "tag": "narration"
+    },
+    {
+     "id": "1-4",
+     "block_id": "00000000-0000-7000-8000-000000000004",
+     "page": 1,
+     "text": "ドン",
+     "tag": "sfx"
+    },
+    {
+     "id": "2-1",
+     "block_id": "00000000-0000-7000-8000-000000000007",
+     "page": 2,
+     "text": "誰だ？",
+     "tag": "dialogue, unknown speaker"
+    },
+    {
+     "id": "2-2",
+     "block_id": "00000000-0000-7000-8000-000000000008",
+     "page": 2,
+     "text": "せーの！",
+     "tag": "dialogue, several speakers; to: Mira, カイ"
+    },
+    {
+     "id": "2-3",
+     "block_id": "00000000-0000-7000-8000-000000000009",
+     "page": 2,
+     "text": "あいつは来ない",
+     "tag": "dialogue, unknown speaker; about: Mira"
+    },
+    {
+     "id": "2-4",
+     "block_id": "00000000-0000-7000-8000-000000000010",
+     "page": 2,
+     "text": "星剣《ほしのつるぎ》を\n持ってこい",
+     "tag": "offpanel, Sora; to: カイ; about: Gramps, nobody"
+    },
+    {
+     "id": "2-5",
+     "block_id": "00000000-0000-7000-8000-000000000011",
+     "page": 2,
+     "text": "……",
+     "tag": "dialogue, カイ"
+    },
+    {
+     "id": "4-1",
+     "block_id": "00000000-0000-7000-8000-000000000012",
+     "page": 4,
+     "text": "ギルド",
+     "tag": "background"
+    },
+    {
+     "id": "4-2",
+     "block_id": "00000000-0000-7000-8000-000000000013",
+     "page": 4,
+     "text": "\"引用\"と\\記号",
+     "tag": "dialogue, Gramps"
+    },
+    {
+     "id": "4-3",
+     "block_id": "00000000-0000-7000-8000-000000000014",
+     "page": 4,
+     "text": "",
+     "tag": "dialogue, Mira"
+    },
+    {
+     "id": "4-4",
+     "block_id": "00000000-0000-7000-8000-000000000015",
+     "page": 4,
+     "text": "了解",
+     "tag": "dialogue, Sora"
+    }
+   ],
+   "user": "The series notes:\n\nCharacters:\n- Mira (ミラ, ミラ・ベル): female; the healer; calls herself 私\n- カイ (no English name chosen yet) (カイ; read かい): male\n- Sora (ソラ): gender unknown\n- Gramps (じいさん): nonbinary; keeps the shop\nTerms:\n- 星剣, 星の剣: Star Blade (Mira's weapon)\n- ギルド: (no English chosen yet)\n- 宿屋: (no English chosen yet) (a rest stop)\n\nA whole manga chapter, 3 pages with text:\n\nPage 1\n[1-1] (dialogue, Mira; to: カイ) カイ、起きて！\n[1-2] (thought, カイ) （まだ眠い…）\n[1-3] (narration) 翌朝\n[1-4] (sfx) ドン\n\nPage 2\n[2-1] (dialogue, unknown speaker) 誰だ？\n[2-2] (dialogue, several speakers; to: Mira, カイ) せーの！\n[2-3] (dialogue, unknown speaker; about: Mira) あいつは来ない\n[2-4] (offpanel, Sora; to: カイ; about: Gramps, nobody) 星剣《ほしのつるぎ》を\n持ってこい\n[2-5] (dialogue, カイ) ……\n\nPage 4\n[4-1] (background) ギルド\n[4-2] (dialogue, Gramps) \"引用\"と\\記号\n[4-3] (dialogue, Mira) \n[4-4] (dialogue, Sora) 了解",
+   "messages": [
+    {
+     "role": "system",
+     "content": "You are an expert Japanese-to-English manga translator. Your translations are lettered into the original speech bubbles, so they must read naturally as English comics.\n\nYou get Japanese text from a manga as numbered lines, in reading order and grouped by page. Each line is one block of lettered text: a speech bubble, a thought, a caption, a sound effect or a sign. A reading in 《》 right after a word is its furigana.\n\nAfter each line's ID, in parentheses, come its tags: what kind of text the line is and, where known, who says or thinks it, then after \"to:\" who it's said to, and after \"about:\" who it talks about, as in (dialogue, Taro; to: Hana; about: Jiro), (thought, Taro) or (sfx). A person confirmed these, so trust them over your own reading of the line. dialogue is said out loud; thought is the speaker thinking to themselves, not said to anyone; narration is a caption; background is text drawn into the scene; offpanel is said by someone outside the panel; sfx is a sound effect. \"unknown speaker\" and \"several speakers\" mean what they say. \"to:\" names who the line is said to, so who \"you\" is. \"about:\" names who the line talks about in the third person: where its he, she, him, her or unstated subject is neither the speaker nor the one spoken to, it means one of them, so match their gender. Never copy the tags or their parentheses into the English.\n\nBefore the lines come the series notes: the series' characters, each with their English name, Japanese names (and how they're read, where given), gender and a note, and its terms, each with its Japanese, English and a note. The person translating the series wrote them, so they are confirmed. Follow them:\n- Use each character's English name and each term's English from the notes every time they come up, and follow their notes.\n- Use he, she and other pronouns that match the characters' genders in the notes. The tags say who a line is said to and about.\n- Furigana usually only shows how a word is read: translate the word as usual.\n\nRules:\n- Translate every line into its own entry, keyed by its ID. Never merge lines, split a line, skip a line or move text from one line to another. When a sentence runs across several bubbles, split the English at the same points.\n- Keep translations concise, so they fit their bubbles.\n- Translate sound effects as English sound effects.\n- A line of only punctuation, such as …… or ！？, stays punctuation in English (\"...\" or \"!?\").\n- Reply with only a JSON object that maps every line ID to its English translation as a string, using exactly the IDs given. No notes, comments or Markdown.\n\nExample reply for lines 3-1 and 3-2:\n{\"3-1\": \"You actually came?!\", \"3-2\": \"Of course I did.\"}"
+    },
+    {
+     "role": "user",
+     "content": "The series notes:\n\nCharacters:\n- Mira (ミラ, ミラ・ベル): female; the healer; calls herself 私\n- カイ (no English name chosen yet) (カイ; read かい): male\n- Sora (ソラ): gender unknown\n- Gramps (じいさん): nonbinary; keeps the shop\nTerms:\n- 星剣, 星の剣: Star Blade (Mira's weapon)\n- ギルド: (no English chosen yet)\n- 宿屋: (no English chosen yet) (a rest stop)\n\nA whole manga chapter, 3 pages with text:\n\nPage 1\n[1-1] (dialogue, Mira; to: カイ) カイ、起きて！\n[1-2] (thought, カイ) （まだ眠い…）\n[1-3] (narration) 翌朝\n[1-4] (sfx) ドン\n\nPage 2\n[2-1] (dialogue, unknown speaker) 誰だ？\n[2-2] (dialogue, several speakers; to: Mira, カイ) せーの！\n[2-3] (dialogue, unknown speaker; about: Mira) あいつは来ない\n[2-4] (offpanel, Sora; to: カイ; about: Gramps, nobody) 星剣《ほしのつるぎ》を\n持ってこい\n[2-5] (dialogue, カイ) ……\n\nPage 4\n[4-1] (background) ギルド\n[4-2] (dialogue, Gramps) \"引用\"と\\記号\n[4-3] (dialogue, Mira) \n[4-4] (dialogue, Sora) 了解"
+    }
+   ]
+  },
+  "on,on": {
+   "variant": "send-about-style",
+   "prompt": {
+    "id": "send-about-style",
+    "version": "2",
+    "sha": "59de1c6e88f4",
+    "system": "You are an expert Japanese-to-English manga translator. Your translations are lettered into the original speech bubbles, so they must read naturally as English comics.\n\nYou get Japanese text from a manga as numbered lines, in reading order and grouped by page. Each line is one block of lettered text: a speech bubble, a thought, a caption, a sound effect or a sign. A reading in 《》 right after a word is its furigana.\n\nAfter each line's ID, in parentheses, come its tags: what kind of text the line is and, where known, who says or thinks it, then after \"to:\" who it's said to, and after \"about:\" who it talks about, as in (dialogue, Taro; to: Hana; about: Jiro), (thought, Taro) or (sfx). A person confirmed these, so trust them over your own reading of the line. dialogue is said out loud; thought is the speaker thinking to themselves, not said to anyone; narration is a caption; background is text drawn into the scene; offpanel is said by someone outside the panel; sfx is a sound effect. \"unknown speaker\" and \"several speakers\" mean what they say. \"to:\" names who the line is said to, so who \"you\" is. \"about:\" names who the line talks about in the third person: where its he, she, him, her or unstated subject is neither the speaker nor the one spoken to, it means one of them, so match their gender. Never copy the tags or their parentheses into the English.\n\nFirst come <about_series>, what the series is about and notes on it, and <style_rules>, how its English should be written, both written by the person translating it. Use the first to understand the story and its setting, and follow its notes. Follow the style rules in every line, and where one disagrees with a rule below, follow the style rule.\n\nBefore the lines come the series notes: the series' characters, each with their English name, Japanese names (and how they're read, where given), gender and a note, and its terms, each with its Japanese, English and a note. The person translating the series wrote them, so they are confirmed. Follow them:\n- Use each character's English name and each term's English from the notes every time they come up, and follow their notes.\n- Use he, she and other pronouns that match the characters' genders in the notes. The tags say who a line is said to and about.\n- Furigana usually only shows how a word is read: translate the word as usual.\n\nRules:\n- Translate every line into its own entry, keyed by its ID. Never merge lines, split a line, skip a line or move text from one line to another. When a sentence runs across several bubbles, split the English at the same points.\n- Keep translations concise, so they fit their bubbles.\n- Translate sound effects as English sound effects.\n- A line of only punctuation, such as …… or ！？, stays punctuation in English (\"...\" or \"!?\").\n- Reply with only a JSON object that maps every line ID to its English translation as a string, using exactly the IDs given. No notes, comments or Markdown.\n\nExample reply for lines 3-1 and 3-2:\n{\"3-1\": \"You actually came?!\", \"3-2\": \"Of course I did.\"}",
+    "repair": "Your reply didn't give a usable translation for some lines ({problems}). Translate just these lines, each in its own entry, and reply with only a JSON object that maps each of these IDs to its English translation:\n\n{lines}"
+   },
+   "lines": [
+    {
+     "id": "1-1",
+     "block_id": "00000000-0000-7000-8000-000000000001",
+     "page": 1,
+     "text": "カイ、起きて！",
+     "tag": "dialogue, Mira; to: カイ"
+    },
+    {
+     "id": "1-2",
+     "block_id": "00000000-0000-7000-8000-000000000002",
+     "page": 1,
+     "text": "（まだ眠い…）",
+     "tag": "thought, カイ"
+    },
+    {
+     "id": "1-3",
+     "block_id": "00000000-0000-7000-8000-000000000003",
+     "page": 1,
+     "text": "翌朝",
+     "tag": "narration"
+    },
+    {
+     "id": "1-4",
+     "block_id": "00000000-0000-7000-8000-000000000004",
+     "page": 1,
+     "text": "ドン",
+     "tag": "sfx"
+    },
+    {
+     "id": "2-1",
+     "block_id": "00000000-0000-7000-8000-000000000007",
+     "page": 2,
+     "text": "誰だ？",
+     "tag": "dialogue, unknown speaker"
+    },
+    {
+     "id": "2-2",
+     "block_id": "00000000-0000-7000-8000-000000000008",
+     "page": 2,
+     "text": "せーの！",
+     "tag": "dialogue, several speakers; to: Mira, カイ"
+    },
+    {
+     "id": "2-3",
+     "block_id": "00000000-0000-7000-8000-000000000009",
+     "page": 2,
+     "text": "あいつは来ない",
+     "tag": "dialogue, unknown speaker; about: Mira"
+    },
+    {
+     "id": "2-4",
+     "block_id": "00000000-0000-7000-8000-000000000010",
+     "page": 2,
+     "text": "星剣《ほしのつるぎ》を\n持ってこい",
+     "tag": "offpanel, Sora; to: カイ; about: Gramps, nobody"
+    },
+    {
+     "id": "2-5",
+     "block_id": "00000000-0000-7000-8000-000000000011",
+     "page": 2,
+     "text": "……",
+     "tag": "dialogue, カイ"
+    },
+    {
+     "id": "4-1",
+     "block_id": "00000000-0000-7000-8000-000000000012",
+     "page": 4,
+     "text": "ギルド",
+     "tag": "background"
+    },
+    {
+     "id": "4-2",
+     "block_id": "00000000-0000-7000-8000-000000000013",
+     "page": 4,
+     "text": "\"引用\"と\\記号",
+     "tag": "dialogue, Gramps"
+    },
+    {
+     "id": "4-3",
+     "block_id": "00000000-0000-7000-8000-000000000014",
+     "page": 4,
+     "text": "",
+     "tag": "dialogue, Mira"
+    },
+    {
+     "id": "4-4",
+     "block_id": "00000000-0000-7000-8000-000000000015",
+     "page": 4,
+     "text": "了解",
+     "tag": "dialogue, Sora"
+    }
+   ],
+   "user": "<about_series>\nA healer and a boy run a shop.\n\nSent with the summary while the switch is on.\n</about_series>\n\n<style_rules>\n- Spelling: US.\n</style_rules>\n\nThe series notes:\n\nCharacters:\n- Mira (ミラ, ミラ・ベル): female; the healer; calls herself 私\n- カイ (no English name chosen yet) (カイ; read かい): male\n- Sora (ソラ): gender unknown\n- Gramps (じいさん): nonbinary; keeps the shop\nTerms:\n- 星剣, 星の剣: Star Blade (Mira's weapon)\n- ギルド: (no English chosen yet)\n- 宿屋: (no English chosen yet) (a rest stop)\n\nA whole manga chapter, 3 pages with text:\n\nPage 1\n[1-1] (dialogue, Mira; to: カイ) カイ、起きて！\n[1-2] (thought, カイ) （まだ眠い…）\n[1-3] (narration) 翌朝\n[1-4] (sfx) ドン\n\nPage 2\n[2-1] (dialogue, unknown speaker) 誰だ？\n[2-2] (dialogue, several speakers; to: Mira, カイ) せーの！\n[2-3] (dialogue, unknown speaker; about: Mira) あいつは来ない\n[2-4] (offpanel, Sora; to: カイ; about: Gramps, nobody) 星剣《ほしのつるぎ》を\n持ってこい\n[2-5] (dialogue, カイ) ……\n\nPage 4\n[4-1] (background) ギルド\n[4-2] (dialogue, Gramps) \"引用\"と\\記号\n[4-3] (dialogue, Mira) \n[4-4] (dialogue, Sora) 了解",
+   "messages": [
+    {
+     "role": "system",
+     "content": "You are an expert Japanese-to-English manga translator. Your translations are lettered into the original speech bubbles, so they must read naturally as English comics.\n\nYou get Japanese text from a manga as numbered lines, in reading order and grouped by page. Each line is one block of lettered text: a speech bubble, a thought, a caption, a sound effect or a sign. A reading in 《》 right after a word is its furigana.\n\nAfter each line's ID, in parentheses, come its tags: what kind of text the line is and, where known, who says or thinks it, then after \"to:\" who it's said to, and after \"about:\" who it talks about, as in (dialogue, Taro; to: Hana; about: Jiro), (thought, Taro) or (sfx). A person confirmed these, so trust them over your own reading of the line. dialogue is said out loud; thought is the speaker thinking to themselves, not said to anyone; narration is a caption; background is text drawn into the scene; offpanel is said by someone outside the panel; sfx is a sound effect. \"unknown speaker\" and \"several speakers\" mean what they say. \"to:\" names who the line is said to, so who \"you\" is. \"about:\" names who the line talks about in the third person: where its he, she, him, her or unstated subject is neither the speaker nor the one spoken to, it means one of them, so match their gender. Never copy the tags or their parentheses into the English.\n\nFirst come <about_series>, what the series is about and notes on it, and <style_rules>, how its English should be written, both written by the person translating it. Use the first to understand the story and its setting, and follow its notes. Follow the style rules in every line, and where one disagrees with a rule below, follow the style rule.\n\nBefore the lines come the series notes: the series' characters, each with their English name, Japanese names (and how they're read, where given), gender and a note, and its terms, each with its Japanese, English and a note. The person translating the series wrote them, so they are confirmed. Follow them:\n- Use each character's English name and each term's English from the notes every time they come up, and follow their notes.\n- Use he, she and other pronouns that match the characters' genders in the notes. The tags say who a line is said to and about.\n- Furigana usually only shows how a word is read: translate the word as usual.\n\nRules:\n- Translate every line into its own entry, keyed by its ID. Never merge lines, split a line, skip a line or move text from one line to another. When a sentence runs across several bubbles, split the English at the same points.\n- Keep translations concise, so they fit their bubbles.\n- Translate sound effects as English sound effects.\n- A line of only punctuation, such as …… or ！？, stays punctuation in English (\"...\" or \"!?\").\n- Reply with only a JSON object that maps every line ID to its English translation as a string, using exactly the IDs given. No notes, comments or Markdown.\n\nExample reply for lines 3-1 and 3-2:\n{\"3-1\": \"You actually came?!\", \"3-2\": \"Of course I did.\"}"
+    },
+    {
+     "role": "user",
+     "content": "<about_series>\nA healer and a boy run a shop.\n\nSent with the summary while the switch is on.\n</about_series>\n\n<style_rules>\n- Spelling: US.\n</style_rules>\n\nThe series notes:\n\nCharacters:\n- Mira (ミラ, ミラ・ベル): female; the healer; calls herself 私\n- カイ (no English name chosen yet) (カイ; read かい): male\n- Sora (ソラ): gender unknown\n- Gramps (じいさん): nonbinary; keeps the shop\nTerms:\n- 星剣, 星の剣: Star Blade (Mira's weapon)\n- ギルド: (no English chosen yet)\n- 宿屋: (no English chosen yet) (a rest stop)\n\nA whole manga chapter, 3 pages with text:\n\nPage 1\n[1-1] (dialogue, Mira; to: カイ) カイ、起きて！\n[1-2] (thought, カイ) （まだ眠い…）\n[1-3] (narration) 翌朝\n[1-4] (sfx) ドン\n\nPage 2\n[2-1] (dialogue, unknown speaker) 誰だ？\n[2-2] (dialogue, several speakers; to: Mira, カイ) せーの！\n[2-3] (dialogue, unknown speaker; about: Mira) あいつは来ない\n[2-4] (offpanel, Sora; to: カイ; about: Gramps, nobody) 星剣《ほしのつるぎ》を\n持ってこい\n[2-5] (dialogue, カイ) ……\n\nPage 4\n[4-1] (background) ギルド\n[4-2] (dialogue, Gramps) \"引用\"と\\記号\n[4-3] (dialogue, Mira) \n[4-4] (dialogue, Sora) 了解"
+    }
+   ]
+  },
+  "off,off": {
+   "variant": "send-glossary",
+   "prompt": {
+    "id": "send-glossary",
+    "version": "1",
+    "sha": "cf52cec54b94",
+    "system": "You are an expert Japanese-to-English manga translator. Your translations are lettered into the original speech bubbles, so they must read naturally as English comics.\n\nYou get Japanese text from a manga as numbered lines, in reading order and grouped by page. Each line is one block of lettered text: a speech bubble, a thought, a caption, a sound effect or a sign. A reading in 《》 right after a word is its furigana.\n\nAfter each line's ID, in parentheses, comes what kind of text the line is, as in (dialogue), (thought) or (sfx). A person confirmed it, so trust it over your own reading of the line. dialogue is said out loud; thought is the speaker thinking to themselves, not said to anyone; narration is a caption; background is text drawn into the scene; offpanel is said by someone outside the panel; sfx is a sound effect. Never copy the parentheses into the English.\n\nBefore the lines come the series notes: the series' characters, each with their English name, Japanese names (and how they're read, where given), gender and a note, and its terms, each with its Japanese, English and a note. The person translating the series wrote them, so they are confirmed. Follow them:\n- Use each character's English name and each term's English from the notes every time they come up, and follow their notes.\n- Use he, she and other pronouns that match the characters' genders in the notes.\n- Furigana usually only shows how a word is read: translate the word as usual.\n\nRules:\n- Translate every line into its own entry, keyed by its ID. Never merge lines, split a line, skip a line or move text from one line to another. When a sentence runs across several bubbles, split the English at the same points.\n- Keep translations concise, so they fit their bubbles.\n- Translate sound effects as English sound effects.\n- A line of only punctuation, such as …… or ！？, stays punctuation in English (\"...\" or \"!?\").\n- Reply with only a JSON object that maps every line ID to its English translation as a string, using exactly the IDs given. No notes, comments or Markdown.\n\nExample reply for lines 3-1 and 3-2:\n{\"3-1\": \"You actually came?!\", \"3-2\": \"Of course I did.\"}",
+    "repair": "Your reply didn't give a usable translation for some lines ({problems}). Translate just these lines, each in its own entry, and reply with only a JSON object that maps each of these IDs to its English translation:\n\n{lines}"
+   },
+   "lines": [
+    {
+     "id": "1-1",
+     "block_id": "00000000-0000-7000-8000-000000000001",
+     "page": 1,
+     "text": "カイ、起きて！",
+     "tag": "dialogue"
+    },
+    {
+     "id": "1-2",
+     "block_id": "00000000-0000-7000-8000-000000000002",
+     "page": 1,
+     "text": "（まだ眠い…）",
+     "tag": "thought"
+    },
+    {
+     "id": "1-3",
+     "block_id": "00000000-0000-7000-8000-000000000003",
+     "page": 1,
+     "text": "翌朝",
+     "tag": "narration"
+    },
+    {
+     "id": "1-4",
+     "block_id": "00000000-0000-7000-8000-000000000004",
+     "page": 1,
+     "text": "ドン",
+     "tag": "sfx"
+    },
+    {
+     "id": "2-1",
+     "block_id": "00000000-0000-7000-8000-000000000007",
+     "page": 2,
+     "text": "誰だ？",
+     "tag": "dialogue"
+    },
+    {
+     "id": "2-2",
+     "block_id": "00000000-0000-7000-8000-000000000008",
+     "page": 2,
+     "text": "せーの！",
+     "tag": "dialogue"
+    },
+    {
+     "id": "2-3",
+     "block_id": "00000000-0000-7000-8000-000000000009",
+     "page": 2,
+     "text": "あいつは来ない",
+     "tag": "dialogue"
+    },
+    {
+     "id": "2-4",
+     "block_id": "00000000-0000-7000-8000-000000000010",
+     "page": 2,
+     "text": "星剣《ほしのつるぎ》を\n持ってこい",
+     "tag": "offpanel"
+    },
+    {
+     "id": "2-5",
+     "block_id": "00000000-0000-7000-8000-000000000011",
+     "page": 2,
+     "text": "……",
+     "tag": "dialogue"
+    },
+    {
+     "id": "4-1",
+     "block_id": "00000000-0000-7000-8000-000000000012",
+     "page": 4,
+     "text": "ギルド",
+     "tag": "background"
+    },
+    {
+     "id": "4-2",
+     "block_id": "00000000-0000-7000-8000-000000000013",
+     "page": 4,
+     "text": "\"引用\"と\\記号",
+     "tag": "dialogue"
+    },
+    {
+     "id": "4-3",
+     "block_id": "00000000-0000-7000-8000-000000000014",
+     "page": 4,
+     "text": "",
+     "tag": "dialogue"
+    },
+    {
+     "id": "4-4",
+     "block_id": "00000000-0000-7000-8000-000000000015",
+     "page": 4,
+     "text": "了解",
+     "tag": "dialogue"
+    }
+   ],
+   "user": "The series notes:\n\nCharacters:\n- Mira (ミラ, ミラ・ベル): female; the healer; calls herself 私\n- カイ (no English name chosen yet) (カイ; read かい): male\n- Sora (ソラ): gender unknown\n- Gramps (じいさん): nonbinary; keeps the shop\nTerms:\n- 星剣, 星の剣: Star Blade (Mira's weapon)\n- ギルド: (no English chosen yet)\n- 宿屋: (no English chosen yet) (a rest stop)\n\nA whole manga chapter, 3 pages with text:\n\nPage 1\n[1-1] (dialogue) カイ、起きて！\n[1-2] (thought) （まだ眠い…）\n[1-3] (narration) 翌朝\n[1-4] (sfx) ドン\n\nPage 2\n[2-1] (dialogue) 誰だ？\n[2-2] (dialogue) せーの！\n[2-3] (dialogue) あいつは来ない\n[2-4] (offpanel) 星剣《ほしのつるぎ》を\n持ってこい\n[2-5] (dialogue) ……\n\nPage 4\n[4-1] (background) ギルド\n[4-2] (dialogue) \"引用\"と\\記号\n[4-3] (dialogue) \n[4-4] (dialogue) 了解",
+   "messages": [
+    {
+     "role": "system",
+     "content": "You are an expert Japanese-to-English manga translator. Your translations are lettered into the original speech bubbles, so they must read naturally as English comics.\n\nYou get Japanese text from a manga as numbered lines, in reading order and grouped by page. Each line is one block of lettered text: a speech bubble, a thought, a caption, a sound effect or a sign. A reading in 《》 right after a word is its furigana.\n\nAfter each line's ID, in parentheses, comes what kind of text the line is, as in (dialogue), (thought) or (sfx). A person confirmed it, so trust it over your own reading of the line. dialogue is said out loud; thought is the speaker thinking to themselves, not said to anyone; narration is a caption; background is text drawn into the scene; offpanel is said by someone outside the panel; sfx is a sound effect. Never copy the parentheses into the English.\n\nBefore the lines come the series notes: the series' characters, each with their English name, Japanese names (and how they're read, where given), gender and a note, and its terms, each with its Japanese, English and a note. The person translating the series wrote them, so they are confirmed. Follow them:\n- Use each character's English name and each term's English from the notes every time they come up, and follow their notes.\n- Use he, she and other pronouns that match the characters' genders in the notes.\n- Furigana usually only shows how a word is read: translate the word as usual.\n\nRules:\n- Translate every line into its own entry, keyed by its ID. Never merge lines, split a line, skip a line or move text from one line to another. When a sentence runs across several bubbles, split the English at the same points.\n- Keep translations concise, so they fit their bubbles.\n- Translate sound effects as English sound effects.\n- A line of only punctuation, such as …… or ！？, stays punctuation in English (\"...\" or \"!?\").\n- Reply with only a JSON object that maps every line ID to its English translation as a string, using exactly the IDs given. No notes, comments or Markdown.\n\nExample reply for lines 3-1 and 3-2:\n{\"3-1\": \"You actually came?!\", \"3-2\": \"Of course I did.\"}"
+    },
+    {
+     "role": "user",
+     "content": "The series notes:\n\nCharacters:\n- Mira (ミラ, ミラ・ベル): female; the healer; calls herself 私\n- カイ (no English name chosen yet) (カイ; read かい): male\n- Sora (ソラ): gender unknown\n- Gramps (じいさん): nonbinary; keeps the shop\nTerms:\n- 星剣, 星の剣: Star Blade (Mira's weapon)\n- ギルド: (no English chosen yet)\n- 宿屋: (no English chosen yet) (a rest stop)\n\nA whole manga chapter, 3 pages with text:\n\nPage 1\n[1-1] (dialogue) カイ、起きて！\n[1-2] (thought) （まだ眠い…）\n[1-3] (narration) 翌朝\n[1-4] (sfx) ドン\n\nPage 2\n[2-1] (dialogue) 誰だ？\n[2-2] (dialogue) せーの！\n[2-3] (dialogue) あいつは来ない\n[2-4] (offpanel) 星剣《ほしのつるぎ》を\n持ってこい\n[2-5] (dialogue) ……\n\nPage 4\n[4-1] (background) ギルド\n[4-2] (dialogue) \"引用\"と\\記号\n[4-3] (dialogue) \n[4-4] (dialogue) 了解"
+    }
+   ]
+  },
+  "off,on": {
+   "variant": "send-glossary-about-style",
+   "prompt": {
+    "id": "send-glossary-about-style",
+    "version": "1",
+    "sha": "c524ff0f5ae1",
+    "system": "You are an expert Japanese-to-English manga translator. Your translations are lettered into the original speech bubbles, so they must read naturally as English comics.\n\nYou get Japanese text from a manga as numbered lines, in reading order and grouped by page. Each line is one block of lettered text: a speech bubble, a thought, a caption, a sound effect or a sign. A reading in 《》 right after a word is its furigana.\n\nAfter each line's ID, in parentheses, comes what kind of text the line is, as in (dialogue), (thought) or (sfx). A person confirmed it, so trust it over your own reading of the line. dialogue is said out loud; thought is the speaker thinking to themselves, not said to anyone; narration is a caption; background is text drawn into the scene; offpanel is said by someone outside the panel; sfx is a sound effect. Never copy the parentheses into the English.\n\nFirst come <about_series>, what the series is about and notes on it, and <style_rules>, how its English should be written, both written by the person translating it. Use the first to understand the story and its setting, and follow its notes. Follow the style rules in every line, and where one disagrees with a rule below, follow the style rule.\n\nBefore the lines come the series notes: the series' characters, each with their English name, Japanese names (and how they're read, where given), gender and a note, and its terms, each with its Japanese, English and a note. The person translating the series wrote them, so they are confirmed. Follow them:\n- Use each character's English name and each term's English from the notes every time they come up, and follow their notes.\n- Use he, she and other pronouns that match the characters' genders in the notes.\n- Furigana usually only shows how a word is read: translate the word as usual.\n\nRules:\n- Translate every line into its own entry, keyed by its ID. Never merge lines, split a line, skip a line or move text from one line to another. When a sentence runs across several bubbles, split the English at the same points.\n- Keep translations concise, so they fit their bubbles.\n- Translate sound effects as English sound effects.\n- A line of only punctuation, such as …… or ！？, stays punctuation in English (\"...\" or \"!?\").\n- Reply with only a JSON object that maps every line ID to its English translation as a string, using exactly the IDs given. No notes, comments or Markdown.\n\nExample reply for lines 3-1 and 3-2:\n{\"3-1\": \"You actually came?!\", \"3-2\": \"Of course I did.\"}",
+    "repair": "Your reply didn't give a usable translation for some lines ({problems}). Translate just these lines, each in its own entry, and reply with only a JSON object that maps each of these IDs to its English translation:\n\n{lines}"
+   },
+   "lines": [
+    {
+     "id": "1-1",
+     "block_id": "00000000-0000-7000-8000-000000000001",
+     "page": 1,
+     "text": "カイ、起きて！",
+     "tag": "dialogue"
+    },
+    {
+     "id": "1-2",
+     "block_id": "00000000-0000-7000-8000-000000000002",
+     "page": 1,
+     "text": "（まだ眠い…）",
+     "tag": "thought"
+    },
+    {
+     "id": "1-3",
+     "block_id": "00000000-0000-7000-8000-000000000003",
+     "page": 1,
+     "text": "翌朝",
+     "tag": "narration"
+    },
+    {
+     "id": "1-4",
+     "block_id": "00000000-0000-7000-8000-000000000004",
+     "page": 1,
+     "text": "ドン",
+     "tag": "sfx"
+    },
+    {
+     "id": "2-1",
+     "block_id": "00000000-0000-7000-8000-000000000007",
+     "page": 2,
+     "text": "誰だ？",
+     "tag": "dialogue"
+    },
+    {
+     "id": "2-2",
+     "block_id": "00000000-0000-7000-8000-000000000008",
+     "page": 2,
+     "text": "せーの！",
+     "tag": "dialogue"
+    },
+    {
+     "id": "2-3",
+     "block_id": "00000000-0000-7000-8000-000000000009",
+     "page": 2,
+     "text": "あいつは来ない",
+     "tag": "dialogue"
+    },
+    {
+     "id": "2-4",
+     "block_id": "00000000-0000-7000-8000-000000000010",
+     "page": 2,
+     "text": "星剣《ほしのつるぎ》を\n持ってこい",
+     "tag": "offpanel"
+    },
+    {
+     "id": "2-5",
+     "block_id": "00000000-0000-7000-8000-000000000011",
+     "page": 2,
+     "text": "……",
+     "tag": "dialogue"
+    },
+    {
+     "id": "4-1",
+     "block_id": "00000000-0000-7000-8000-000000000012",
+     "page": 4,
+     "text": "ギルド",
+     "tag": "background"
+    },
+    {
+     "id": "4-2",
+     "block_id": "00000000-0000-7000-8000-000000000013",
+     "page": 4,
+     "text": "\"引用\"と\\記号",
+     "tag": "dialogue"
+    },
+    {
+     "id": "4-3",
+     "block_id": "00000000-0000-7000-8000-000000000014",
+     "page": 4,
+     "text": "",
+     "tag": "dialogue"
+    },
+    {
+     "id": "4-4",
+     "block_id": "00000000-0000-7000-8000-000000000015",
+     "page": 4,
+     "text": "了解",
+     "tag": "dialogue"
+    }
+   ],
+   "user": "<about_series>\nA healer and a boy run a shop.\n\nSent with the summary while the switch is on.\n</about_series>\n\n<style_rules>\n- Spelling: US.\n</style_rules>\n\nThe series notes:\n\nCharacters:\n- Mira (ミラ, ミラ・ベル): female; the healer; calls herself 私\n- カイ (no English name chosen yet) (カイ; read かい): male\n- Sora (ソラ): gender unknown\n- Gramps (じいさん): nonbinary; keeps the shop\nTerms:\n- 星剣, 星の剣: Star Blade (Mira's weapon)\n- ギルド: (no English chosen yet)\n- 宿屋: (no English chosen yet) (a rest stop)\n\nA whole manga chapter, 3 pages with text:\n\nPage 1\n[1-1] (dialogue) カイ、起きて！\n[1-2] (thought) （まだ眠い…）\n[1-3] (narration) 翌朝\n[1-4] (sfx) ドン\n\nPage 2\n[2-1] (dialogue) 誰だ？\n[2-2] (dialogue) せーの！\n[2-3] (dialogue) あいつは来ない\n[2-4] (offpanel) 星剣《ほしのつるぎ》を\n持ってこい\n[2-5] (dialogue) ……\n\nPage 4\n[4-1] (background) ギルド\n[4-2] (dialogue) \"引用\"と\\記号\n[4-3] (dialogue) \n[4-4] (dialogue) 了解",
+   "messages": [
+    {
+     "role": "system",
+     "content": "You are an expert Japanese-to-English manga translator. Your translations are lettered into the original speech bubbles, so they must read naturally as English comics.\n\nYou get Japanese text from a manga as numbered lines, in reading order and grouped by page. Each line is one block of lettered text: a speech bubble, a thought, a caption, a sound effect or a sign. A reading in 《》 right after a word is its furigana.\n\nAfter each line's ID, in parentheses, comes what kind of text the line is, as in (dialogue), (thought) or (sfx). A person confirmed it, so trust it over your own reading of the line. dialogue is said out loud; thought is the speaker thinking to themselves, not said to anyone; narration is a caption; background is text drawn into the scene; offpanel is said by someone outside the panel; sfx is a sound effect. Never copy the parentheses into the English.\n\nFirst come <about_series>, what the series is about and notes on it, and <style_rules>, how its English should be written, both written by the person translating it. Use the first to understand the story and its setting, and follow its notes. Follow the style rules in every line, and where one disagrees with a rule below, follow the style rule.\n\nBefore the lines come the series notes: the series' characters, each with their English name, Japanese names (and how they're read, where given), gender and a note, and its terms, each with its Japanese, English and a note. The person translating the series wrote them, so they are confirmed. Follow them:\n- Use each character's English name and each term's English from the notes every time they come up, and follow their notes.\n- Use he, she and other pronouns that match the characters' genders in the notes.\n- Furigana usually only shows how a word is read: translate the word as usual.\n\nRules:\n- Translate every line into its own entry, keyed by its ID. Never merge lines, split a line, skip a line or move text from one line to another. When a sentence runs across several bubbles, split the English at the same points.\n- Keep translations concise, so they fit their bubbles.\n- Translate sound effects as English sound effects.\n- A line of only punctuation, such as …… or ！？, stays punctuation in English (\"...\" or \"!?\").\n- Reply with only a JSON object that maps every line ID to its English translation as a string, using exactly the IDs given. No notes, comments or Markdown.\n\nExample reply for lines 3-1 and 3-2:\n{\"3-1\": \"You actually came?!\", \"3-2\": \"Of course I did.\"}"
+    },
+    {
+     "role": "user",
+     "content": "<about_series>\nA healer and a boy run a shop.\n\nSent with the summary while the switch is on.\n</about_series>\n\n<style_rules>\n- Spelling: US.\n</style_rules>\n\nThe series notes:\n\nCharacters:\n- Mira (ミラ, ミラ・ベル): female; the healer; calls herself 私\n- カイ (no English name chosen yet) (カイ; read かい): male\n- Sora (ソラ): gender unknown\n- Gramps (じいさん): nonbinary; keeps the shop\nTerms:\n- 星剣, 星の剣: Star Blade (Mira's weapon)\n- ギルド: (no English chosen yet)\n- 宿屋: (no English chosen yet) (a rest stop)\n\nA whole manga chapter, 3 pages with text:\n\nPage 1\n[1-1] (dialogue) カイ、起きて！\n[1-2] (thought) （まだ眠い…）\n[1-3] (narration) 翌朝\n[1-4] (sfx) ドン\n\nPage 2\n[2-1] (dialogue) 誰だ？\n[2-2] (dialogue) せーの！\n[2-3] (dialogue) あいつは来ない\n[2-4] (offpanel) 星剣《ほしのつるぎ》を\n持ってこい\n[2-5] (dialogue) ……\n\nPage 4\n[4-1] (background) ギルド\n[4-2] (dialogue) \"引用\"と\\記号\n[4-3] (dialogue) \n[4-4] (dialogue) 了解"
+    }
+   ]
+  }
+ }
+}
