@@ -1,9 +1,4 @@
-use std::{
-    fs,
-    io::Cursor,
-    path::{Path, PathBuf},
-    sync::Arc,
-};
+use std::{fmt::Display, fs, io::Cursor, path::PathBuf, sync::Arc};
 
 use anyhow::{Context as _, Result, bail};
 use image::{ImageFormat, ImageReader};
@@ -46,21 +41,15 @@ pub(super) struct Page {
     pub(super) height: u32,
 }
 
-fn decode(path: &Path, source: EncodedPage) -> Result<Page> {
+/// `source`, an image of `origin`: the file it was in, or the site it came from.
+fn decode(origin: impl Display, source: EncodedPage) -> Result<Page> {
     let EncodedPage { name, bytes } = source;
-    let format = image::guess_format(&bytes).with_context(|| {
-        format!(
-            "failed to identify imported image {} ({name})",
-            path.display()
-        )
-    })?;
+    let format = image::guess_format(&bytes)
+        .with_context(|| format!("failed to identify imported image {origin} ({name})"))?;
     let (width, height) = ImageReader::with_format(Cursor::new(bytes.as_slice()), format)
         .into_dimensions()
         .with_context(|| {
-            format!(
-                "failed to read dimensions of imported image {} ({name})",
-                path.display()
-            )
+            format!("failed to read dimensions of imported image {origin} ({name})")
         })?;
     Ok(Page {
         name,
@@ -98,7 +87,7 @@ pub(super) fn import(mut paths: Vec<PathBuf>) -> Result<Vec<Page>> {
             };
             encoded
                 .into_iter()
-                .map(|source| decode(&path, source))
+                .map(|source| decode(path.display(), source))
                 .collect()
         })
         .collect::<Result<Vec<_>>>()?;
@@ -108,6 +97,15 @@ pub(super) fn import(mut paths: Vec<PathBuf>) -> Result<Vec<Page>> {
         pages.append(group);
     }
     Ok(pages)
+}
+
+/// Images already read, such as a site's pages, from `origin`, in their order. Fork: upstream's
+/// gallery adds a site's pages to the open project one by one, the fork's make a chapter.
+pub(super) fn decode_all(origin: &str, pages: Vec<EncodedPage>) -> Result<Vec<Page>> {
+    pages
+        .into_par_iter()
+        .map(|page| decode(origin, page))
+        .collect()
 }
 
 #[cfg(test)]

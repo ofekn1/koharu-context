@@ -56,6 +56,8 @@
   "canvas": {
     "empty": "Select a page to begin.",
     "fit": "Fit Window",
+    "nextPage": "Next page",
+    "previousPage": "Previous page",
     "surface": "Koharu canvas",
     "unavailable": "WebGPU canvas unavailable"
   },
@@ -341,6 +343,17 @@
     "openai-compatible": "Any server exposing an OpenAI-compatible API.",
     "openrouter": "Models routed through OpenRouter."
   },
+  "reader": {
+    "coverAlone": "Cover alone",
+    "edit": "Edit",
+    "ltr": "Left to right",
+    "mode": "Read or edit",
+    "next": "Next page",
+    "noPages": "No pages",
+    "previous": "Previous page",
+    "read": "Read",
+    "rtl": "Right to left"
+  },
   "resources": {
     "cpu": "CPU",
     "processUtilization": "Process utilization",
@@ -435,6 +448,7 @@
     "tabs": {
       "appearance": "Appearance",
       "features": "Features",
+      "gallery": "Gallery",
       "mcp": "MCP server",
       "pipeline": "Pipeline",
       "providers": "Providers",

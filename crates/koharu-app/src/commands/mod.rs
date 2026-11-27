@@ -14,6 +14,7 @@ pub(crate) mod add_block;
 pub(crate) mod ask;
 pub(crate) mod chapter;
 pub(crate) mod export;
+pub(crate) mod gallery;
 pub(crate) mod history;
 pub(crate) mod mcp;
 pub(crate) mod second_reading;
@@ -127,6 +128,7 @@ pub fn bindings() -> tauri_specta::Builder<tauri_runtime_cef::CefRuntime> {
             series::create_series,
             series::save_series_details,
             series::set_series_text_sent,
+            series::set_series_fonts,
             series::save_series_cast,
             series::get_sfx_glossary,
             series::save_sfx_glossary,
@@ -153,14 +155,17 @@ pub fn bindings() -> tauri_specta::Builder<tauri_runtime_cef::CefRuntime> {
             chapter::review_chapter,
             chapter::clear_block_flag,
             chapter::answer_block_flag,
-            chapter::get_chapter_font,
-            chapter::set_chapter_font,
+            chapter::get_chapter_fonts,
+            chapter::preview_series_fonts,
+            chapter::apply_series_fonts,
             chapter::get_block_crop,
             chapter::get_chapter_send,
             chapter::set_series_english,
             chapter::list_send_models,
             chapter::list_model_switches,
             chapter::set_send_model_shown,
+            chapter::get_default_send_model,
+            chapter::set_default_send_model,
             chapter::get_send_settings,
             chapter::save_send_settings,
             chapter::estimate_chapter_send,
@@ -170,6 +175,7 @@ pub fn bindings() -> tauri_specta::Builder<tauri_runtime_cef::CefRuntime> {
             ask::list_asks,
             ask::open_ask,
             ask::estimate_ask,
+            ask::send_model_reads_images,
             ask::ask,
             ask::use_version,
             ask::set_ask_undone,
@@ -200,6 +206,24 @@ pub fn bindings() -> tauri_specta::Builder<tauri_runtime_cef::CefRuntime> {
             history::history_entry,
             history::revert,
             history::restore_to,
+            // Fork: the gallery's switch, Settings' sign-ins and Add chapter's From a site.
+            gallery::get_gallery,
+            gallery::set_gallery,
+            gallery::list_sites,
+            gallery::sign_in_site,
+            gallery::close_sign_in,
+            gallery::get_account,
+            gallery::sign_out_site,
+            gallery::list_site_chapters,
+            gallery::add_site_chapter,
+            gallery::check_site_chapters,
+            gallery::link_series_site,
+            gallery::open_site_check,
+            gallery::stop_site_chapter,
+            gallery::search_site,
+            gallery::browse_site,
+            gallery::get_site_cover,
+            gallery::create_site_series,
         ])
         .disable_serde_phases()
         .error_handling(ErrorHandlingMode::Throw)

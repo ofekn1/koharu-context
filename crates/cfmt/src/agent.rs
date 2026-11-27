@@ -339,37 +339,95 @@ pub fn reading_order(snapshot: &Snapshot, page: EntityId, order: &[EntityId]) ->
 const BOX: Rgba<u8> = Rgba([230, 30, 60, 255]);
 const LABEL: Rgba<u8> = Rgba([255, 255, 255, 255]);
 
-/// Draws each numbered box (left, top, right, bottom, in page pixels) on `image`, a picture of a
-/// page `page_width` pixels wide: the outline, and the number on a filled tab at its top left.
-pub fn draw_boxes(image: &mut RgbaImage, page_width: f64, boxes: &[(usize, [f64; 4])]) {
-    if page_width <= 0.0 {
-        return;
+/// The picture `view_page` shows: `region` of a page (left, top, right, bottom, in page pixels),
+/// or the whole page, cut from `image`, a picture of a page `page` (width, height) pixels in size,
+/// and scaled to `longest` pixels on its longer side, so a small region comes out enlarged.
+/// Answers the picture and the part of the page it shows, in page pixels.
+pub fn view(
+    image: &RgbaImage,
+    page: [f64; 2],
+    region: Option<[f64; 4]>,
+    longest: u32,
+) -> Result<(RgbaImage, [f64; 4])> {
+    let [page_width, page_height] = page;
+    if page_width <= 0.0 || page_height <= 0.0 || image.width() == 0 || image.height() == 0 {
+        bail!("the page has no size");
+    }
+    let [left, top, right, bottom] = region.unwrap_or([0.0, 0.0, page_width, page_height]);
+    let [left, top, right, bottom] = [
+        left.max(0.0),
+        top.max(0.0),
+        right.min(page_width),
+        bottom.min(page_height),
+    ];
+    if left >= right || top >= bottom {
+        bail!("the region is outside the page");
     }
     let scale = f64::from(image.width()) / page_width;
+    let cut = |start: f64, end: f64, size: u32| {
+        let start = ((start * scale).floor() as u32).min(size - 1);
+        let end = ((end * scale).ceil() as u32).clamp(start + 1, size);
+        (start, end)
+    };
+    let (x0, x1) = cut(left, right, image.width());
+    let (y0, y1) = cut(top, bottom, image.height());
+    let picture = image::DynamicImage::ImageRgba8(
+        image::imageops::crop_imm(image, x0, y0, x1 - x0, y1 - y0).to_image(),
+    )
+    .resize(longest, longest, image::imageops::FilterType::Lanczos3)
+    .to_rgba8();
+    Ok((
+        picture,
+        [x0, y0, x1, y1].map(|value| f64::from(value) / scale),
+    ))
+}
+
+/// Draws each numbered box (left, top, right, bottom, in page pixels) on `image`, a picture of
+/// `shown`, the part of its page it shows (left, top, right, bottom, in page pixels): the outline,
+/// and the number on a filled tab at its top left. A box the picture cuts keeps only the edges
+/// inside it, and its tab stays in the picture.
+pub fn draw_boxes(image: &mut RgbaImage, shown: [f64; 4], boxes: &[(usize, [f64; 4])]) {
+    let [shown_left, shown_top, shown_right, _] = shown;
+    if shown_right <= shown_left {
+        return;
+    }
+    let scale = f64::from(image.width()) / (shown_right - shown_left);
+    let (width, height) = (i64::from(image.width()), i64::from(image.height()));
     let long = image.width().max(image.height());
-    let line = (long / 512).max(2);
+    let line = i64::from((long / 512).max(2));
     let dot = (long / 340).max(2);
     for (number, [left, top, right, bottom]) in boxes {
-        let [left, top, right, bottom] =
-            [*left, *top, *right, *bottom].map(|value| (value * scale).round().max(0.0) as u32);
+        let [left, right] = [*left, *right].map(|x| ((x - shown_left) * scale).round() as i64);
+        let [top, bottom] = [*top, *bottom].map(|y| ((y - shown_top) * scale).round() as i64);
+        if right < 0 || bottom < 0 || left >= width || top >= height {
+            continue;
+        }
         for offset in 0..line {
             outline(
                 image,
                 left + offset,
                 top + offset,
-                right.saturating_sub(offset),
-                bottom.saturating_sub(offset),
+                right - offset,
+                bottom - offset,
             );
         }
         let digits = number.to_string();
-        let width = (digits.len() as u32 * 4 + 1) * dot;
-        let height = 7 * dot;
-        let tab_top = top.saturating_sub(height);
-        fill(image, left, tab_top, left + width, tab_top + height, BOX);
+        let tab_width = (digits.len() as u32 * 4 + 1) * dot;
+        let tab_height = 7 * dot;
+        let tab_left = left.max(0) as u32;
+        let tab_top = (top - i64::from(tab_height)).max(0) as u32;
+        fill(
+            image,
+            tab_left,
+            tab_top,
+            tab_left + tab_width,
+            tab_top + tab_height,
+            BOX,
+        );
         for (index, digit) in digits.bytes().enumerate() {
             glyph(
                 image,
-                left + (index as u32 * 4 + 1) * dot,
+                tab_left + (index as u32 * 4 + 1) * dot,
                 tab_top + dot,
                 dot,
                 digit - b'0',
@@ -408,14 +466,26 @@ fn fill(image: &mut RgbaImage, left: u32, top: u32, right: u32, bottom: u32, col
     }
 }
 
-fn outline(image: &mut RgbaImage, left: u32, top: u32, right: u32, bottom: u32) {
+/// A box's edges, those inside `image`: a box the picture cuts has no edge drawn at the cut.
+fn outline(image: &mut RgbaImage, left: i64, top: i64, right: i64, bottom: i64) {
     if left >= right || top >= bottom {
         return;
     }
-    fill(image, left, top, right + 1, top + 1, BOX);
-    fill(image, left, bottom, right + 1, bottom + 1, BOX);
-    fill(image, left, top, left + 1, bottom + 1, BOX);
-    fill(image, right, top, right + 1, bottom + 1, BOX);
+    let (width, height) = (i64::from(image.width()), i64::from(image.height()));
+    let span =
+        |start: i64, end: i64, size: i64| (start.clamp(0, size) as u32, end.clamp(0, size) as u32);
+    let (x0, x1) = span(left, right + 1, width);
+    let (y0, y1) = span(top, bottom + 1, height);
+    for y in [top, bottom] {
+        if (0..height).contains(&y) {
+            fill(image, x0, y as u32, x1, y as u32 + 1, BOX);
+        }
+    }
+    for x in [left, right] {
+        if (0..width).contains(&x) {
+            fill(image, x as u32, y0, x as u32 + 1, y1, BOX);
+        }
+    }
 }
 
 /// A 3×5 digit, each row's three bits from the left.
@@ -692,13 +762,66 @@ mod tests {
     fn boxes_are_drawn_at_the_pictures_scale_and_a_crop_keeps_its_margin() {
         // A 400 px picture of an 800 px page: everything at half size.
         let mut picture = RgbaImage::from_pixel(400, 600, Rgba([255, 255, 255, 255]));
-        draw_boxes(&mut picture, 800.0, &[(12, [100.0, 200.0, 300.0, 400.0])]);
+        draw_boxes(
+            &mut picture,
+            [0.0, 0.0, 800.0, 1200.0],
+            &[(12, [100.0, 200.0, 300.0, 400.0])],
+        );
         assert_eq!(*picture.get_pixel(50, 150), BOX);
         assert_eq!(*picture.get_pixel(100, 125), Rgba([255, 255, 255, 255]));
         assert_eq!(*picture.get_pixel(150, 199), BOX);
         let crop = crop_block(&picture, 800.0, [100.0, 200.0, 300.0, 400.0]).unwrap();
         assert_eq!((crop.width(), crop.height()), (124, 124));
         assert!(crop_block(&picture, 800.0, [900.0, 1300.0, 950.0, 1350.0]).is_err());
+    }
+
+    #[test]
+    fn a_region_is_cut_from_the_page_and_enlarged_with_its_boxes() {
+        // A 400 px picture of an 800 x 1200 page, black where page x >= 400.
+        let picture = RgbaImage::from_fn(400, 600, |x, _| match x < 200 {
+            true => Rgba([255, 255, 255, 255]),
+            false => Rgba([0, 0, 0, 255]),
+        });
+        let (whole, shown) = view(&picture, [800.0, 1200.0], None, 1024).unwrap();
+        assert_eq!((whole.width(), whole.height()), (683, 1024));
+        assert_eq!(shown, [0.0, 0.0, 800.0, 1200.0]);
+
+        // 200 x 100 page pixels straddling the black edge: enlarged to 1024 wide.
+        let region = [300.0, 500.0, 500.0, 600.0];
+        let (mut zoomed, shown) = view(&picture, [800.0, 1200.0], Some(region), 1024).unwrap();
+        assert_eq!(shown, region);
+        assert_eq!((zoomed.width(), zoomed.height()), (1024, 512));
+        assert_eq!(zoomed.get_pixel(100, 256)[0], 255);
+        assert_eq!(zoomed.get_pixel(900, 256)[0], 0);
+
+        // A box from page x 350 to 600 and y 450 to 550 starts above the region: its top edge
+        // is cut, its sides and bottom are drawn at the region's scale (5.12 px a page pixel).
+        draw_boxes(&mut zoomed, shown, &[(3, [350.0, 450.0, 600.0, 550.0])]);
+        assert_eq!(*zoomed.get_pixel(256, 100), BOX);
+        assert_eq!(*zoomed.get_pixel(400, 256), BOX);
+        assert_ne!(*zoomed.get_pixel(400, 100), BOX);
+        assert_ne!(*zoomed.get_pixel(256, 300), BOX);
+        // Its number's tab moves down into the picture.
+        assert_eq!(*zoomed.get_pixel(257, 1), BOX);
+
+        // Clipped to the page, and refused off it.
+        let (_, shown) = view(
+            &picture,
+            [800.0, 1200.0],
+            Some([700.0, 1100.0, 900.0, 1300.0]),
+            1024,
+        )
+        .unwrap();
+        assert_eq!(shown, [700.0, 1100.0, 800.0, 1200.0]);
+        assert!(
+            view(
+                &picture,
+                [800.0, 1200.0],
+                Some([900.0, 0.0, 950.0, 50.0]),
+                1024
+            )
+            .is_err()
+        );
     }
 
     #[test]

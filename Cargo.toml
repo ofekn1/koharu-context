@@ -41,6 +41,8 @@ koharu-renderer = { path = "crates/koharu-renderer" }
 koharu-rasterizer = { path = "crates/koharu-rasterizer", default-features = false }
 koharu-desktop = { path = "crates/koharu-desktop" }
 koharu-secrets = { path = "crates/koharu-secrets" }
+# Fork: the gallery's site readers, a copy of upstream's crate.
+koharu-extensions = { path = "crates/koharu-extensions" }
 
 # external dependencies
 alphanumeric-sort = "1.5.8"
@@ -129,6 +131,9 @@ tauri = { version = "=3.0.0-alpha.1", default-features = false, features = [
 ] }
 tauri-build = "=3.0.0-alpha.0"
 tauri-runtime-cef = { version = "=3.0.0-alpha.1", features = ["macos-private-api"] }
+# Fork: the gallery's sign-out reaches CEF's cookie manager, so this is the CEF tauri-runtime-cef
+# pins, and moves with it.
+cef = "=152.3.0"
 tauri-plugin-log = "=3.0.0-alpha.0"
 tauri-plugin-opener = "=3.0.0-alpha.0"
 tauri-plugin-process = "=3.0.0-alpha.0"

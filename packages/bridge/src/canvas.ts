@@ -5,6 +5,8 @@ import { commands, type CanvasPagePreparation, type Point, type TransformFrame }
 export type CanvasColor = [number, number, number, number]
 export type CanvasStrokeKind = 'paint' | 'erase' | 'inpaint'
 export type WorkspaceColor = [number, number, number]
+/** The side of the canvas's own page a two-page spread's facing page is on. */
+export type CanvasSide = 'left' | 'right'
 
 export interface CanvasStroke {
   kind: CanvasStrokeKind
@@ -23,6 +25,9 @@ export interface Canvas {
   activateFrame(token: number): boolean
   activatePage(page: string, expectedRevision: number): boolean
   cacheFrame(token: number, page: string): boolean
+  // Fork: the reader's two-page spread, a cached page shown beside the active one.
+  setFacing(page: string, expectedRevision: number, side: CanvasSide): boolean
+  clearFacing(): void
   clear(): void
   previewOpacity(element: string, opacity: number | null): void
   beginTransform(elements: TransformFrame[]): void
@@ -62,6 +67,8 @@ interface CanvasHandle {
   activateFrame(token: number): boolean
   activatePage(page: string, expectedRevision: bigint): boolean
   cacheFrame(token: number): boolean
+  setFacing(page: string, expectedRevision: bigint, side: CanvasSide): boolean
+  clearFacing(): void
   clear(): void
   previewOpacity(element: string, opacity: number | null): void
   beginTransform(elements: CanvasTransformFrame[]): void
@@ -162,6 +169,9 @@ export async function createCanvas(
       }
       return cached
     },
+    setFacing: (page, expectedRevision, side) =>
+      canvas.setFacing(page, BigInt(expectedRevision), side),
+    clearFacing: () => canvas.clearFacing(),
     clear: () => {
       canvas.clear()
       stagedManifest = null

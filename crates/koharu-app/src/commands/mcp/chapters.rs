@@ -85,8 +85,12 @@ pub(super) fn definitions() -> Vec<Definition> {
             Kind::Read,
             "Look at one page: art 'lettered' (the default) shows it as Koharu letters it, \
              'original' the raw art. boxes=true draws each block's box with its read_chapter number. \
-             The picture is at most 1024 px; the answer gives the page's size in page pixels and \
-             the picture's scale.",
+             region (x, y, width, height in page pixels, as read_chapter's box) shows only that \
+             part of the page, enlarged: use it to read small text or look at a line break up \
+             close, such as a block's box with some room around it. The picture is 1024 px on \
+             its longer side, the whole page shrunk to fit or a region enlarged to; the answer \
+             gives the page's size in page pixels, the region shown (clipped to the page) and \
+             the picture's scale, picture pixels per page pixel.",
         ),
         definition::<ViewBlock>(
             "view_block",
@@ -179,6 +183,17 @@ struct ViewPage {
     /// Draw each block's box with its number.
     #[serde(default)]
     boxes: bool,
+    /// Only this part of the page, enlarged; the whole page when left out.
+    region: Option<Region>,
+}
+
+/// A part of a page, in page pixels, as read_chapter's box is.
+#[derive(Clone, Copy, Deserialize, JsonSchema)]
+struct Region {
+    x: f64,
+    y: f64,
+    width: f64,
+    height: f64,
 }
 
 #[derive(Deserialize, JsonSchema)]
@@ -309,8 +324,13 @@ pub(super) async fn call(
             )?)?))?
         }
         "view_page" => {
-            let ViewPage { page, art, boxes } = parse(arguments)?;
-            view_page(handle, entity(&page)?, art, boxes).await?
+            let ViewPage {
+                page,
+                art,
+                boxes,
+                region,
+            } = parse(arguments)?;
+            view_page(handle, entity(&page)?, art, boxes, region).await?
         }
         "view_block" => {
             let ViewBlock { element } = parse(arguments)?;
@@ -445,26 +465,26 @@ async fn view_page(
     page: EntityId,
     art: Art,
     boxes: bool,
+    region: Option<Region>,
 ) -> Result<Invocation> {
     let snapshot = snapshot(handle).await?;
     let value = snapshot.page(page)?.page()?;
-    let mut picture = match art {
+    let full = match art {
         Art::Lettered => {
             let desktop = handle.state::<Desktop>();
             let renderer = desktop.renderer();
             let rasterizer = desktop.rasterizer().await?;
-            let bytes = output::rendered_preview(&renderer, rasterizer, &snapshot, page).await?;
-            image::load_from_memory(&bytes)
-                .context("failed to decode the lettered page")?
-                .to_rgba8()
+            output::rendered_page(&renderer, rasterizer, &snapshot, page).await?
         }
-        Art::Original => {
-            let image = source(&snapshot, page).await?;
-            image::DynamicImage::ImageRgba8(image)
-                .resize(PICTURE, PICTURE, image::imageops::FilterType::Lanczos3)
-                .to_rgba8()
-        }
+        Art::Original => source(&snapshot, page).await?,
     };
+    // Upstream 6d61cb81 lets its agent's view_page show a region of the page enlarged, so a
+    // model reads text too small for it on the whole page.
+    let region = region.map(|area| [area.x, area.y, area.x + area.width, area.y + area.height]);
+    let (mut picture, shown) = tokio_rayon::spawn(move || {
+        agent::view(&full, [value.width, value.height], region, PICTURE)
+    })
+    .await?;
     if boxes {
         let read = agent::read(&snapshot, &[page])?;
         let numbered = read
@@ -478,14 +498,16 @@ async fn view_page(
                 ))
             })
             .collect::<Vec<_>>();
-        agent::draw_boxes(&mut picture, value.width, &numbered);
+        agent::draw_boxes(&mut picture, shown, &numbered);
     }
-    let scale = f64::from(picture.width()) / value.width;
+    let [left, top, right, bottom] = shown;
+    let scale = f64::from(picture.width()) / (right - left);
     Ok(Invocation::read(json!({
         "page": page,
         "label": value.label,
         "width": value.width,
         "height": value.height,
+        "region": [left.round(), top.round(), (right - left).round(), (bottom - top).round()],
         "scale": scale,
         "art": if art == Art::Original { "original" } else { "lettered" },
     }))?

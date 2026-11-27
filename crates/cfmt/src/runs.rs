@@ -155,8 +155,11 @@ fn first() -> u32 {
     1
 }
 
+/// Writes a call's [`CallLog`] where its run keeps it.
+type SaveCall<'a> = Box<dyn FnMut(&CallLog) -> Result<()> + Send + 'a>;
+
 pub struct RunLog<'a> {
-    save: Box<dyn FnMut(&CallLog) -> Result<()> + Send + 'a>,
+    save: SaveCall<'a>,
     pub records: Vec<CallRecord>,
 }
 
@@ -277,6 +280,9 @@ fn slug(name: &str) -> String {
     }
 }
 
+/// A run's translation of a chapter with the run named `<variant>/<run id>`.
+pub type NamedTranslation = (String, ChapterTranslation);
+
 /// A series' runs folder.
 #[derive(Clone, Debug)]
 pub struct Runs {
@@ -369,7 +375,7 @@ impl Runs {
         &self,
         series: &str,
         chapter: &str,
-    ) -> Result<(Vec<(String, ChapterTranslation)>, Vec<String>)> {
+    ) -> Result<(Vec<NamedTranslation>, Vec<String>)> {
         let (mut out, mut unreadable) = (Vec::new(), Vec::new());
         for (slugged, run_id) in self.chapter_runs(series, chapter)? {
             match self.load(&slugged, &run_id, series, chapter) {

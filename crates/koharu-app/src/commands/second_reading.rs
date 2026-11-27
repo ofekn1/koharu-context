@@ -117,11 +117,17 @@ impl SecondReading {
 
     /// Frees the engine's memory. None when none was loaded. Its readings are kept.
     pub(crate) async fn unload(&self) -> Option<OcrModel> {
-        self.engine
+        let unloaded = self
+            .engine
             .lock()
             .await
             .take()
-            .map(|reader| reader.model().clone())
+            .map(|reader| reader.model().clone());
+        // The dropped engine's memory stays in libtorch's cache, which the GPU counts as used.
+        if unloaded.is_some() {
+            koharu_ml::torch::Cuda::empty_cache();
+        }
+        unloaded
     }
 
     /// The engine loaded now, if any.

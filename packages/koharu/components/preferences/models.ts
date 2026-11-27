@@ -12,7 +12,14 @@ export type ModelName = PipelineModel['model']
 
 export const modelOptions = {
   detection: ['koharu-layout-rfdetr-seg-2xl'],
-  ocr: ['hayai-ocr-v2.7', 'manga-ocr-ar', 'paddleocr-vl-1.6', 'manga-ocr', 'baberu-ocr', 'hayai-ocr'],
+  ocr: [
+    'hayai-ocr-v2.7',
+    'manga-ocr-ar',
+    'paddleocr-vl-1.6',
+    'manga-ocr',
+    'baberu-ocr',
+    'hayai-ocr',
+  ],
   inpainting: ['lama', 'aot-inpainting', 'flux2-klein', 'rorem-mixed'],
 } satisfies Record<ModelStage, ModelName[]>
 

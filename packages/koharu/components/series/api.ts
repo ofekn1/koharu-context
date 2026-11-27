@@ -101,28 +101,40 @@ export function remember(key: string, value: string | null): void {
 
 const SELECTED = 'koharu-fork.series.selected'
 
+export type SeriesTab = 'chapters' | 'cast' | 'notes' | 'fonts'
+
 type HomeState = {
   selected: string | null
+  /** The series page's tab, kept so the editor's link to a series' fonts opens on them. */
+  tab: SeriesTab
+  showTab: (tab: SeriesTab) => void
   /** Upstream's own project list, for projects outside any series. */
   projects: boolean
   /** The shared SFX glossary in place of the selected series. */
   sfx: boolean
+  /** The gallery page in place of the selected series. */
+  gallery: boolean
   select: (id: string | null) => void
   showProjects: (projects: boolean) => void
   showSfx: () => void
+  showGallery: () => void
 }
 
 // Kept outside the page, so closing a chapter comes back to the same series.
 export const useSeriesHome = create<HomeState>((set) => ({
   selected: remembered(SELECTED),
+  tab: 'chapters',
+  showTab: (tab) => set({ tab }),
   projects: false,
   sfx: false,
+  gallery: false,
   select: (selected) => {
     remember(SELECTED, selected)
-    set({ selected, sfx: false })
+    set({ selected, tab: 'chapters', sfx: false, gallery: false })
   },
   showProjects: (projects) => set({ projects }),
-  showSfx: () => set({ sfx: true }),
+  showSfx: () => set({ sfx: true, gallery: false }),
+  showGallery: () => set({ gallery: true, sfx: false }),
 }))
 
 export const sfxKey = ['sfx-glossary'] as const

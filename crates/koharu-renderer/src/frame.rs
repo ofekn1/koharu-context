@@ -597,6 +597,8 @@ fn element_frame(layer: &Layer) -> Option<PreparedElementFrame> {
 
 #[cfg(test)]
 mod tests {
+    use koharu_rasterizer::PREPARED_RASTER_TILE_DIMENSION;
+
     use super::*;
 
     #[test]

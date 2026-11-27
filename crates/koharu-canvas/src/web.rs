@@ -29,7 +29,11 @@ use web_sys::{
     ImageBitmapOptions, ImageOrientation, PremultiplyAlpha, Window,
 };
 
-use crate::{cache::ResourceUsage, surface::SurfaceBlitter};
+use crate::{
+    cache::ResourceUsage,
+    spread::{Side, spread},
+    surface::SurfaceBlitter,
+};
 
 const MAX_BRUSH_DIAMETER: f32 = 128.0;
 const RESOURCE_CACHE_BUDGET: u64 = 512 * 1024 * 1024;
@@ -358,6 +362,18 @@ struct RemovalMask {
     image: RasterImage,
 }
 
+/// A page shown beside the canvas's own in a two-page spread, as a book's facing pages are, on
+/// its `side`. From upstream koharu-rs/koharu@1cc47386 (koharu-canvas's `Facing`): a spread is
+/// only read, so while one shows the canvas takes no edit and draws no overlay. Upstream's
+/// facing page is a native snapshot; the fork's is a page frame the canvas already cached.
+struct Facing {
+    frame: PreparedFrame,
+    side: Side,
+    /// The resources its frame draws, kept from eviction even after a newer frame of its page
+    /// replaces the cached manifest it was compiled from.
+    resources: HashSet<ResourceId>,
+}
+
 struct StagedFrame {
     token: u32,
     manifest: PreparedFrameManifest,
@@ -454,25 +470,23 @@ impl CanvasRenderer {
 
     fn render(
         &mut self,
-        commands: &[CompositionCommand],
+        passes: &[(&[CompositionCommand], [u32; 4])],
         erase_mask: Option<&Scene>,
         background: [u8; 4],
-        clip: [u32; 4],
     ) -> Result<(), JsValue> {
         if self.target.requested.is_empty() {
             return Ok(());
         }
         self.compositor
-            .render(
+            .render_passes(
                 &self.device,
                 &self.queue,
                 &mut self.vello,
                 &self.target.view,
                 (self.target.requested.width, self.target.requested.height),
-                commands,
+                passes,
                 erase_mask,
                 background,
-                clip,
             )
             .map_err(js_error)
     }
@@ -621,6 +635,7 @@ struct CanvasState {
     removal_mask: Option<RemovalMask>,
     show_removal_mask: bool,
     focus_layer: Option<LayerId>,
+    facing: Option<Facing>,
     dirty: bool,
     generation: u64,
 }
@@ -645,6 +660,7 @@ impl CanvasState {
             removal_mask: None,
             show_removal_mask: false,
             focus_layer: None,
+            facing: None,
             dirty: true,
             generation: 0,
         }
@@ -685,6 +701,60 @@ impl CanvasState {
         if let Some(previous) = self.removal_mask.take() {
             self.gpu.evict_source(previous.image.source());
             self.dirty |= self.show_removal_mask;
+        }
+    }
+
+    /// Shows the cached frame of `page` at `expected_revision` beside the active page, on
+    /// `side`; false when it isn't cached at that revision with all its resources, as
+    /// `activate_page` answers. An edit in progress is dropped, since a spread is only read.
+    fn set_facing(
+        &mut self,
+        page: LayerId,
+        expected_revision: Revision,
+        side: Side,
+    ) -> Result<bool, JsValue> {
+        let active = self
+            .frame
+            .as_ref()
+            .ok_or_else(|| js_message("no prepared frame is installed"))?
+            .page();
+        if active == page {
+            return Err(js_message("a page cannot face itself"));
+        }
+        let Some(manifest) = self.manifests.get(&page) else {
+            return Ok(false);
+        };
+        if manifest.frame.revision != expected_revision
+            || !manifest.missing_resources(&self.resources).is_empty()
+        {
+            return Ok(false);
+        }
+        let frame = manifest.compile(&self.resources).map_err(js_error)?;
+        if frame.origin() != (0, 0) {
+            return Err(js_message("canvas requires a complete frame at origin 0,0"));
+        }
+        let resources = manifest
+            .required_resources()
+            .iter()
+            .map(|resource| resource.id)
+            .collect::<HashSet<_>>();
+        for resource in &resources {
+            self.touch_resource(*resource);
+        }
+        self.transform = None;
+        self.stroke = None;
+        self.facing = Some(Facing {
+            frame,
+            side,
+            resources,
+        });
+        self.dirty = true;
+        Ok(true)
+    }
+
+    fn clear_facing(&mut self) {
+        if self.facing.take().is_some() {
+            self.dirty = true;
         }
     }
 
@@ -882,6 +952,9 @@ impl CanvasState {
         if page_changed {
             self.transform = None;
             self.stroke = None;
+            // A facing page faces the page it was shown with, as upstream's `Screen::show` sets
+            // both together; the frontend shows the next spread's facing page after its page.
+            self.facing = None;
         } else {
             if self.transform.as_ref().is_some_and(|edit| {
                 !edit.pending || (edit.page == frame.page() && edit.revision < frame.revision())
@@ -916,6 +989,9 @@ impl CanvasState {
 
     fn evict_resources(&mut self) {
         let mut protected = self.active_resources.clone();
+        if let Some(facing) = self.facing.as_ref() {
+            protected.extend(facing.resources.iter().copied());
+        }
         if let Some(staged) = self.staged.as_ref() {
             protected.extend(staged.resources.iter().copied());
         }
@@ -956,6 +1032,7 @@ impl CanvasState {
         self.transform = None;
         self.stroke = None;
         self.clear_removal_mask();
+        self.facing = None;
         self.dirty = true;
     }
 
@@ -963,11 +1040,15 @@ impl CanvasState {
         self.gpu.poll_sample();
         if self.dirty {
             let composition = self.composition();
+            let passes = composition
+                .passes
+                .iter()
+                .map(|(commands, clip)| (commands.as_slice(), *clip))
+                .collect::<Vec<_>>();
             self.gpu.render(
-                &composition.commands,
+                &passes,
                 composition.erase_mask.as_ref(),
                 self.workspace_color,
-                composition.clip,
             )?;
             if !self.size.is_empty() {
                 self.generation = self.generation.wrapping_add(1).max(1);
@@ -980,9 +1061,8 @@ impl CanvasState {
     fn composition(&self) -> Composition {
         let Some(frame) = self.frame.as_ref() else {
             return Composition {
-                commands: Vec::new(),
+                passes: Vec::new(),
                 erase_mask: None,
-                clip: [0, 0, self.size.width, self.size.height],
             };
         };
         let page_size = frame.size();
@@ -993,7 +1073,13 @@ impl CanvasState {
             f64::from(self.size.width),
             f64::from(self.size.height),
         );
-        let camera = self.camera.affine();
+        // A spread places the page beside its facing page, the camera framing both.
+        let layout = self
+            .facing
+            .as_ref()
+            .map(|facing| spread(page_size, facing.frame.size(), facing.side));
+        let view = self.camera.affine();
+        let camera = layout.map_or(view, |layout| view * Affine::translate(layout.page));
         let normalize =
             Affine::translate((-f64::from(frame.origin().0), -f64::from(frame.origin().1)));
         let erase = self
@@ -1037,7 +1123,7 @@ impl CanvasState {
                         opacity: presentation.opacity.clamp(0.0, 1.0),
                         erase: erase.and_then(|edit| edit.layer) == Some(layer.id()),
                     };
-                    if self.focus_layer == Some(layer.id()) {
+                    if self.facing.is_none() && self.focus_layer == Some(layer.id()) {
                         focus = Some(draw.clone());
                     }
                     commands.push(CompositionCommand::Raster(draw));
@@ -1075,11 +1161,9 @@ impl CanvasState {
         // Fork: the Remove tool's removal mask, under its stroke preview, so the purple
         // stroke keeps its colour on top of the red. It's scaled to the page in case a mask was
         // stored at another size.
-        if let Some(mask) = self
-            .removal_mask
-            .as_ref()
-            .filter(|mask| self.show_removal_mask && mask.page == frame.page())
-        {
+        if let Some(mask) = self.removal_mask.as_ref().filter(|mask| {
+            self.facing.is_none() && self.show_removal_mask && mask.page == frame.page()
+        }) {
             flush_vectors(
                 &mut commands,
                 &mut vectors,
@@ -1134,13 +1218,84 @@ impl CanvasState {
             page_rect,
             viewport_rect,
         );
-        Composition {
+        // Each page of a spread is its own pass, clipped to that page.
+        let mut passes = vec![(
             commands,
+            page_clip(
+                self.camera,
+                layout.map_or((0.0, 0.0), |layout| layout.page),
+                page_size,
+                self.size,
+            ),
+        )];
+        if let Some((facing, layout)) = self.facing.as_ref().zip(layout) {
+            let mut commands = Vec::new();
+            append_frame(
+                &mut commands,
+                &facing.frame,
+                view * Affine::translate(layout.facing),
+                viewport_rect,
+            );
+            passes.push((
+                commands,
+                page_clip(self.camera, layout.facing, facing.frame.size(), self.size),
+            ));
+        }
+        Composition {
+            passes,
             erase_mask: erase
                 .map(|stroke| viewport_scene(&stroke.preview, camera, page_rect, viewport_rect)),
-            clip: page_clip(self.camera, page_size, self.size),
         }
     }
+}
+
+/// A frame's layers as they're saved, at `camera`: a spread's facing page, which no edit or
+/// overlay reaches.
+fn append_frame(
+    commands: &mut Vec<CompositionCommand>,
+    frame: &PreparedFrame,
+    camera: Affine,
+    viewport_rect: Rect,
+) {
+    let (width, height) = frame.size();
+    let page_rect = Rect::new(0.0, 0.0, f64::from(width), f64::from(height));
+    let normalize = Affine::translate((-f64::from(frame.origin().0), -f64::from(frame.origin().1)));
+    let mut vectors = Scene::new();
+    let mut pending = false;
+    for layer in frame.layers() {
+        let presentation = layer.presentation();
+        let shown =
+            presentation.visible && presentation.opacity.is_finite() && presentation.opacity > 0.0;
+        if let Some(image) = layer.raster_image() {
+            flush_vectors(
+                commands,
+                &mut vectors,
+                &mut pending,
+                camera,
+                page_rect,
+                viewport_rect,
+            );
+            if shown {
+                commands.push(CompositionCommand::Raster(RasterDraw {
+                    image: image.clone(),
+                    transform: camera * normalize * layer.placement(),
+                    opacity: presentation.opacity.clamp(0.0, 1.0),
+                    erase: false,
+                }));
+            }
+        } else {
+            layer.append_vector_with_presentation(&mut vectors, Some(normalize), presentation);
+            pending |= shown;
+        }
+    }
+    flush_vectors(
+        commands,
+        &mut vectors,
+        &mut pending,
+        camera,
+        page_rect,
+        viewport_rect,
+    );
 }
 
 fn raster_tiles_for_source(
@@ -1198,10 +1353,10 @@ async fn decode_image(
     .map_err(|_| js_message("browser returned an invalid decoded raster"))
 }
 
+/// What a render draws: each pass's commands under its scissor clip, and the Eraser's mask.
 struct Composition {
-    commands: Vec<CompositionCommand>,
+    passes: Vec<(Vec<CompositionCommand>, [u32; 4])>,
     erase_mask: Option<Scene>,
-    clip: [u32; 4],
 }
 
 struct BrowserGpu {
@@ -1553,6 +1708,34 @@ impl WebCanvas {
         Ok(activated)
     }
 
+    /// Shows the cached page `page` at `expected_revision` beside the active page, on `side`
+    /// ("left" or "right"), as a two-page spread; false when that frame isn't cached. The
+    /// facing page goes when another page activates, or with `clearFacing`.
+    #[wasm_bindgen(js_name = setFacing)]
+    pub fn set_facing(
+        &self,
+        page: &str,
+        expected_revision: u64,
+        side: &str,
+    ) -> Result<bool, JsValue> {
+        let page = parse_layer_id(page)?;
+        let side = Side::parse(side).ok_or_else(|| js_message("unknown facing page side"))?;
+        let shown =
+            self.browser_mut()?
+                .canvas
+                .set_facing(page, Revision::new(expected_revision), side)?;
+        if shown {
+            self.shared.present()?;
+        }
+        Ok(shown)
+    }
+
+    #[wasm_bindgen(js_name = clearFacing)]
+    pub fn clear_facing(&self) -> Result<(), JsValue> {
+        self.browser_mut()?.canvas.clear_facing();
+        self.request_render()
+    }
+
     #[wasm_bindgen(js_name = cacheFrame)]
     pub fn cache_frame(&self, token: u32) -> Result<bool, JsValue> {
         self.browser_mut()?.canvas.cache_frame(token)
@@ -1568,6 +1751,9 @@ impl WebCanvas {
     pub fn preview_opacity(&self, element: &str, opacity: Option<f32>) -> Result<(), JsValue> {
         let id = parse_layer_id(element)?;
         let mut browser = self.browser_mut()?;
+        if browser.canvas.facing.is_some() {
+            return Err(js_message("a two-page spread is only read"));
+        }
         let frame = browser
             .canvas
             .frame
@@ -1606,6 +1792,11 @@ impl WebCanvas {
             .ok_or_else(|| js_message("no prepared frame is installed"))?;
         if browser.canvas.transform.is_some() || browser.canvas.stroke.is_some() {
             return Err(js_message("another canvas edit is already active"));
+        }
+        // Fork: upstream's canvas ignores input while a facing page shows; this one is told
+        // to edit by the frontend, so it refuses, and the caller hears why.
+        if browser.canvas.facing.is_some() {
+            return Err(js_message("a two-page spread is only read"));
         }
         if requested.is_empty() {
             return Err(js_message("a transform requires at least one element"));
@@ -1757,6 +1948,9 @@ impl WebCanvas {
         let mut browser = self.browser_mut()?;
         if browser.canvas.stroke.is_some() || browser.canvas.transform.is_some() {
             return Err(js_message("another canvas edit is already active"));
+        }
+        if browser.canvas.facing.is_some() {
+            return Err(js_message("a two-page spread is only read"));
         }
         let frame = browser
             .canvas
@@ -2081,17 +2275,21 @@ fn viewport_scene(page: &Scene, camera: Affine, page_rect: Rect, viewport_rect: 
     scene
 }
 
-fn page_clip(camera: Camera, page: (u32, u32), viewport: PhysicalSize) -> [u32; 4] {
-    let left = camera.translation[0]
-        .floor()
-        .clamp(0.0, f64::from(viewport.width)) as u32;
-    let top = camera.translation[1]
-        .floor()
-        .clamp(0.0, f64::from(viewport.height)) as u32;
-    let right = (camera.translation[0] + f64::from(page.0) * camera.zoom)
+/// The viewport pixels a page of `page` size at `origin`, in the camera's page space, covers.
+fn page_clip(
+    camera: Camera,
+    origin: (f64, f64),
+    page: (u32, u32),
+    viewport: PhysicalSize,
+) -> [u32; 4] {
+    let x = camera.translation[0] + origin.0 * camera.zoom;
+    let y = camera.translation[1] + origin.1 * camera.zoom;
+    let left = x.floor().clamp(0.0, f64::from(viewport.width)) as u32;
+    let top = y.floor().clamp(0.0, f64::from(viewport.height)) as u32;
+    let right = (x + f64::from(page.0) * camera.zoom)
         .ceil()
         .clamp(0.0, f64::from(viewport.width)) as u32;
-    let bottom = (camera.translation[1] + f64::from(page.1) * camera.zoom)
+    let bottom = (y + f64::from(page.1) * camera.zoom)
         .ceil()
         .clamp(0.0, f64::from(viewport.height)) as u32;
     [

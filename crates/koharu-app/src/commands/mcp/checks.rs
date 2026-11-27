@@ -73,8 +73,9 @@ pub(super) fn definitions() -> Vec<Definition> {
              given beside its Japanese, with whether they agree, and kept for \
              find_suspect_lines. The first call loads the engine on the GPU beside the \
              pipeline's models, which can take a minute; it stays loaded for the next calls \
-             until unload_engine, so call that when done. Give elements or pages, at most 200 \
-             lines a call.",
+             until unload (every model Koharu loaded) or unload_engine (this engine alone, \
+             there when the Pipeline tools are off), so call one when done. Give elements or \
+             pages, at most 200 lines a call.",
         ),
         definition::<SettleReadings>(
             "settle_readings",

@@ -1,21 +1,23 @@
 'use client'
 
 // Fork: the fork's extras the user can turn off. Each is declared beside the component it turns
-// off; this page only lays them out, grouped by what off does, since a switch that changes a paid
-// Send isn't one that hides a panel.
+// off; this page only lays them out, grouped by what they are, since a switch that changes a paid
+// Send isn't one that hides a panel, and neither is one that adds a place to the app.
 
 import { lineCrop } from '@/components/chapter/BlockCrop'
 import { steppingBar } from '@/components/chapter/Stepping'
 import { whosWho } from '@/components/chapter/TagFields'
+import { gallery } from '@/components/gallery/GalleryPreferences'
 import { PreferencePage, PreferenceSection } from '@/components/preferences/PreferenceFields'
 import { Button } from '@koharu/ui/components/button'
 import { Switch } from '@koharu/ui/components/switch'
 
 import { resetFeatures, setFeature, useChanged, useFeature, type Feature } from './features'
 
-const features: readonly Feature[] = [whosWho, lineCrop, steppingBar]
+const features: readonly Feature[] = [gallery, whosWho, lineCrop, steppingBar]
 
 const GROUPS: { does: Feature['does']; title: string }[] = [
+  { does: 'adds', title: 'Adds a place to the app' },
   { does: 'changes', title: 'Changes what Send sends' },
   { does: 'hides', title: 'Only hides' },
 ]

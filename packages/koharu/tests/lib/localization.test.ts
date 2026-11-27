@@ -22,11 +22,16 @@ function placeholders(value: string): string[] {
 }
 
 describe('editor localization', () => {
-  it('defines the same flattened translation schema in every locale', () => {
-    const expected = keys(resources['en-US'].translation).sort()
+  // Fork: the fork's strings are written in English only and the other locales fall back to
+  // en-US for them, so a locale may lack keys but never define one English doesn't have.
+  it('defines no key in any locale that English lacks', () => {
+    const english = new Set(keys(resources['en-US'].translation))
     for (const [locale, resource] of Object.entries(resources)) {
       expect('native' in resource.translation, locale).toBe(false)
-      expect(keys(resource.translation).sort(), locale).toEqual(expected)
+      expect(
+        keys(resource.translation).filter((key) => !english.has(key)),
+        locale,
+      ).toEqual([])
     }
   })
 

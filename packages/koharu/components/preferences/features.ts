@@ -13,8 +13,9 @@ import { remember, remembered } from '../series/api'
 export type Feature = {
   readonly key: string
   readonly title: string
-  /** What off does: changes what Send sends, or only hides something. The page groups by it. */
-  readonly does: 'changes' | 'hides'
+  /** What it is: a place it adds to the app, a change to what Send sends, or something it only
+   * hides. The page groups by it. */
+  readonly does: 'adds' | 'changes' | 'hides'
   /** Where it appears, after the page's "Appears in:". */
   readonly appears: string
   /** What turning it off loses, after the page's "Off:". */

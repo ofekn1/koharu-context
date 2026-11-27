@@ -15,6 +15,10 @@
 //! whose switch is on sends its summary, notes and style rules, never the synopsis. `style` and the
 //! switch came then as optional fields of version 5, so a series saved before them loads unchanged,
 //! with the switch off. Version 6 drops the saved OCR fixes (`ocr_fixes`), a removed feature.
+//! The gallery's site addresses, the series' page on a site and each chapter's, came later as
+//! optional fields of version 6, so a series saved before them loads unchanged, with none. So did
+//! the fonts per tag ([`crate::font`]), with none set. Only a change an older file can't load as it
+//! is takes a new version.
 
 use std::{
     collections::{BTreeMap, BTreeSet, HashSet},
@@ -28,7 +32,7 @@ use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use specta::Type;
 
-use crate::{export, labels, runs::Runs};
+use crate::{export, font::TagFonts, labels, runs::Runs};
 
 pub const SCHEMA_VERSION: u64 = 6;
 pub const FILE: &str = "series.json";
@@ -100,6 +104,9 @@ pub struct Chapter {
     pub title: Option<String>,
     /// The chapter's Koharu project, relative to the series folder.
     pub project: String,
+    /// Its page on the site it was added from, which keeps it from being added twice.
+    #[serde(default)]
+    pub site_url: Option<String>,
 }
 
 /// `series.json`, version 6.
@@ -123,6 +130,9 @@ pub struct Series {
     pub send_series_text: bool,
     /// The cover's file name in the series folder.
     pub cover: Option<String>,
+    /// The series' page on a site the gallery reads, where Add chapter starts.
+    #[serde(default)]
+    pub site_url: Option<String>,
     #[serde(default)]
     pub chapters: Vec<Chapter>,
     #[serde(default)]
@@ -132,6 +142,9 @@ pub struct Series {
     /// Words the user marked *Not a name* in the name scan, which it no longer lists.
     #[serde(default)]
     pub not_names: Vec<String>,
+    /// The font per tag its chapters letter in. Each chapter keeps its own copy.
+    #[serde(default)]
+    pub fonts: TagFonts,
 }
 
 impl Series {
@@ -146,10 +159,12 @@ impl Series {
             style: None,
             send_series_text: false,
             cover: None,
+            site_url: None,
             chapters: Vec::new(),
             characters: Vec::new(),
             terms: Vec::new(),
             not_names: Vec::new(),
+            fonts: TagFonts::default(),
         }
     }
 
@@ -188,6 +203,7 @@ impl Series {
             );
         }
         let mut chapters = HashSet::new();
+        let mut sites = HashSet::new();
         for chapter in &self.chapters {
             validate_id(&chapter.id, "chapter ID")?;
             ensure!(
@@ -195,7 +211,19 @@ impl Series {
                 "chapter {:?} is listed twice",
                 chapter.id
             );
+            if let Some(url) = &chapter.site_url {
+                validate_site_url(url)?;
+                ensure!(
+                    sites.insert(url),
+                    "chapter {:?} has the site address of another chapter",
+                    chapter.id
+                );
+            }
         }
+        if let Some(url) = &self.site_url {
+            validate_site_url(url)?;
+        }
+        self.fonts.validate()?;
         if let Some(cover) = &self.cover {
             ensure!(
                 Path::new(cover).file_name() == Some(cover.as_ref()),
@@ -234,6 +262,15 @@ impl Series {
             .find(|chapter| chapter.id == id)
             .with_context(|| format!("{} has no chapter {id:?}", self.series))
     }
+}
+
+/// A site address is a web page's, as the gallery's site readers read them.
+fn validate_site_url(url: &str) -> Result<()> {
+    ensure!(
+        url.starts_with("https://") || url.starts_with("http://"),
+        "the site address {url:?} isn't a web page's"
+    );
+    Ok(())
 }
 
 /// IDs name folders and files, so they stay short and plain.
@@ -325,7 +362,7 @@ pub fn appearances(series: &Series, lines: &[Line<'_>]) -> BTreeMap<String, u32>
 
 /// The chapter's title in the newest backup that lists it. Backups are named by their time in
 /// milliseconds, all the same length, so their names sort by time.
-fn backed_up_title(dir: &Path, chapter: &str) -> Option<String> {
+fn backed_up(dir: &Path, chapter: &str) -> Option<Chapter> {
     let mut backups = std::fs::read_dir(dir.join(BACKUPS))
         .ok()?
         .filter_map(|entry| entry.ok())
@@ -334,8 +371,8 @@ fn backed_up_title(dir: &Path, chapter: &str) -> Option<String> {
     backups.sort();
     backups.iter().rev().find_map(|path| {
         let series = Series::from_json(&std::fs::read_to_string(path).ok()?).ok()?;
-        Some(series.chapter(chapter).ok()?.title.clone())
-    })?
+        series.chapter(chapter).ok().cloned()
+    })
 }
 
 /// What a delete takes besides the pages.
@@ -538,7 +575,8 @@ impl Library {
 
     /// Loads the series, first adding back each chapter whose project is in `chapters/` but not in
     /// `series.json`, such as one restored from the Recycle Bin after a delete. It gets the title
-    /// the newest backup gave it. A folder named for a chapter the series already has stays out.
+    /// and site address the newest backup gave it, unless a listed chapter has that address now. A
+    /// folder named for a chapter the series already has stays out.
     pub fn restore_chapters(&self, id: &str) -> Result<Series> {
         let series = self.load(id)?;
         let dir = self.dir(id)?;
@@ -561,10 +599,22 @@ impl Library {
             if listed || !entry.path().is_dir() || validate_id(chapter, "chapter ID").is_err() {
                 continue;
             }
+            let backed_up = backed_up(&dir, chapter);
+            let site_url = backed_up
+                .as_ref()
+                .and_then(|backed_up| backed_up.site_url.clone())
+                .filter(|url| {
+                    !series
+                        .chapters
+                        .iter()
+                        .chain(&found)
+                        .any(|listed| listed.site_url.as_ref() == Some(url))
+                });
             found.push(Chapter {
                 id: chapter.to_owned(),
-                title: backed_up_title(&dir, chapter),
+                title: backed_up.and_then(|backed_up| backed_up.title),
                 project,
+                site_url,
             });
         }
         if found.is_empty() {
@@ -680,27 +730,110 @@ fn rename_in_json(text: &str, chapter: &str) -> Result<String> {
     Ok(renamed)
 }
 
-/// A chapter ID guessed from a folder's or file's name, for a batch of new chapters: the
-/// number after "ch" or "chapter" when there is one, or else the first number, as `chNN`. So
-/// "Chapter 5" gives ch05, "Vol 2 Ch 12.5" gives ch12.5 and "第59話" gives ch59. None when the name
-/// has no number.
+/// A chapter ID guessed from a folder's or file's name, or a site's chapter title: the number
+/// after "ch" or "chapter" when there is one, or else the first number, as `chNN`. So
+/// "Chapter 5" gives ch05, "Vol 2 Ch 12.5" gives ch12.5 and "第59話" gives ch59. Full-width
+/// digits, as Japanese sites write them, count as their ASCII ones, so "第８８話" gives ch88, and
+/// so do kanji numerals after 第, so "第二十八章" gives ch28. A site that splits a chapter into
+/// parts circles the part's number after it, so "第二十八章 ミリア⑩" gives ch28.10. None when the
+/// name has no number.
 pub fn chapter_id_from_name(name: &str) -> Option<String> {
-    let number = r"(\d+(?:\.\d+)?)";
+    let name = name
+        .chars()
+        .map(|character| match character {
+            '０'..='９' => char::from(b'0' + (character as u32 - '０' as u32) as u8),
+            '．' => '.',
+            other => other,
+        })
+        .collect::<String>();
+    let number = r"([0-9]+(?:\.[0-9]+)?)";
     let after_chapter = regex::Regex::new(&format!(r"(?i)\bch(?:apter)?\.?\s*{number}")).ok()?;
+    let after_dai = regex::Regex::new(&format!(
+        r"第\s*(?:{number}|([〇零一二三四五六七八九十百千]+))"
+    ))
+    .ok()?;
     let any = regex::Regex::new(number).ok()?;
-    let found = after_chapter
-        .captures(name)
-        .or_else(|| any.captures(name))?
-        .get(1)?
-        .as_str();
-    let (whole, fraction) = found.split_once('.').unwrap_or((found, ""));
+    let (found, end) = if let Some(captures) = after_chapter.captures(&name) {
+        let found = captures.get(1)?;
+        (found.as_str().to_owned(), found.end())
+    } else if let Some(captures) = after_dai.captures(&name) {
+        match captures.get(1) {
+            Some(found) => (found.as_str().to_owned(), found.end()),
+            None => {
+                let found = captures.get(2)?;
+                (kanji_number(found.as_str())?.to_string(), found.end())
+            }
+        }
+    } else {
+        let found = any.captures(&name)?.get(1)?;
+        (found.as_str().to_owned(), found.end())
+    };
+    let (whole, fraction) = found.split_once('.').unwrap_or((&found, ""));
     let whole = whole.trim_start_matches('0');
     let whole = format!("{:0>2}", if whole.is_empty() { "0" } else { whole });
-    Some(if fraction.is_empty() {
-        format!("ch{whole}")
+    let fraction = if fraction.is_empty() {
+        name[end..]
+            .chars()
+            .find_map(circled_number)
+            .map(|part| part.to_string())
     } else {
-        format!("ch{whole}.{fraction}")
+        Some(fraction.to_owned())
+    };
+    Some(match fraction {
+        None => format!("ch{whole}"),
+        Some(fraction) => format!("ch{whole}.{fraction}"),
     })
+}
+
+/// A number written in kanji numerals: with units, as "二十八" or "百五", or digit by digit, as
+/// "一〇二".
+fn kanji_number(text: &str) -> Option<u32> {
+    let digit = |character| {
+        "〇一二三四五六七八九"
+            .chars()
+            .position(|listed| listed == character)
+    };
+    let mut total = 0;
+    let mut current = None;
+    let mut positional = 0;
+    let mut units = false;
+    for character in text.chars() {
+        let unit = match character {
+            '十' => 10,
+            '百' => 100,
+            '千' => 1000,
+            '零' => {
+                current = Some(0);
+                positional *= 10;
+                continue;
+            }
+            other => {
+                let value = digit(other)? as u32;
+                current = Some(value);
+                positional = positional * 10 + value;
+                continue;
+            }
+        };
+        units = true;
+        total += current.unwrap_or(1) * unit;
+        current = None;
+    }
+    Some(if units {
+        total + current.unwrap_or(0)
+    } else {
+        positional
+    })
+}
+
+/// The number a circled digit stands for: ① to ⑳, ㉑ to ㉟ and ㊱ to ㊿.
+fn circled_number(character: char) -> Option<u32> {
+    let code = character as u32;
+    match code {
+        0x2460..=0x2473 => Some(code - 0x2460 + 1),
+        0x3251..=0x325F => Some(code - 0x3251 + 21),
+        0x32B1..=0x32BF => Some(code - 0x32B1 + 36),
+        _ => None,
+    }
 }
 
 /// A file or folder a chapter's rename moves. Each owner lists its own: the runs, the
@@ -800,6 +933,7 @@ mod tests {
             id: "ch03".into(),
             title: None,
             project: "chapters/ch03.khrproj".into(),
+            site_url: None,
         });
         let text = series.to_json().unwrap();
         assert!(text.contains("\"schema_version\": 6"));
@@ -819,6 +953,81 @@ mod tests {
             Series::from_json(&scored).is_err(),
             "the harness's fields are gone"
         );
+    }
+
+    #[test]
+    fn site_addresses_save_as_they_load() {
+        let mut series = example_series();
+        series.site_url = Some("https://example.com/series/1".into());
+        series.chapters.push(Chapter {
+            id: "ch01".into(),
+            title: Some("第1話".into()),
+            project: "chapters/ch01.khrproj".into(),
+            site_url: Some("https://example.com/episode/1".into()),
+        });
+        series.chapters.push(Chapter {
+            id: "ch02".into(),
+            title: None,
+            project: "chapters/ch02.khrproj".into(),
+            site_url: None,
+        });
+        let text = series.to_json().unwrap();
+        assert!(text.contains("\"site_url\": \"https://example.com/episode/1\""));
+        let loaded = Series::from_json(&text).unwrap();
+        assert_eq!(loaded, series);
+        assert_eq!(loaded.to_json().unwrap(), text);
+        let mut without: Value = serde_json::from_str(&text).unwrap();
+        without["chapters"][1]
+            .as_object_mut()
+            .unwrap()
+            .remove("site_url");
+        let without = without.to_string();
+        assert_eq!(without.matches("site_url").count(), 2);
+        assert_eq!(
+            Series::from_json(&without).unwrap(),
+            series,
+            "a series saved before the site addresses loads with none"
+        );
+
+        series.chapters[1].site_url = series.chapters[0].site_url.clone();
+        assert!(series.validate().is_err(), "a chapter added twice");
+        series.chapters[1].site_url = Some("example.com/episode/2".into());
+        assert!(series.validate().is_err(), "not a web page's address");
+    }
+
+    #[test]
+    fn fonts_save_as_they_load_and_a_series_without_them_loads_with_none() {
+        let mut series = example_series();
+        let mut without: Value = serde_json::from_str(&series.to_json().unwrap()).unwrap();
+        without.as_object_mut().unwrap().remove("fonts");
+        assert!(
+            Series::from_json(&without.to_string())
+                .unwrap()
+                .fonts
+                .is_empty(),
+            "a series saved before the fonts loads with none"
+        );
+
+        series.fonts = TagFonts {
+            dialogue: Some(crate::font::TagFont {
+                font: "CCWildWords".into(),
+                weight: None,
+                style: Some(koharu_scene::FontStyle::Italic),
+            }),
+            ..TagFonts::default()
+        };
+        let text = series.to_json().unwrap();
+        assert!(text.contains("\"font\": \"CCWildWords\""));
+        let loaded = Series::from_json(&text).unwrap();
+        assert_eq!(loaded, series);
+        assert_eq!(loaded.to_json().unwrap(), text);
+
+        series.fonts.sfx = Some(crate::font::TagFont {
+            font: " ".into(),
+            weight: None,
+            style: None,
+        });
+        assert!(series.validate().is_err(), "a font with no name");
     }
 
     #[test]
@@ -883,6 +1092,7 @@ mod tests {
             id: "x".into(),
             title: None,
             project: "../other/x.khrproj".into(),
+            site_url: None,
         };
         assert!(library.project_path(&updated, &outside).is_err());
     }
@@ -923,6 +1133,7 @@ mod tests {
             id: "ch09".into(),
             title: Some("The Ninth".into()),
             project: "chapters/ch09.khrproj".into(),
+            site_url: None,
         };
         library
             .update("example-series", |series| {
@@ -956,7 +1167,15 @@ mod tests {
             ("Vol 2 Ch 12.5", Some("ch12.5")),
             ("Example Series 061 [scan]", Some("ch61")),
             ("第59話", Some("ch59")),
+            ("第８８話　無心する女", Some("ch88")),
+            ("第１２．５話", Some("ch12.5")),
             ("ch.100 Party", Some("ch100")),
+            ("第一章　最初の村", Some("ch01")),
+            ("第二十八章　ミリア⑩", Some("ch28.10")),
+            ("第二十九章　フィッシュフライ①", Some("ch29.1")),
+            ("第百五話", Some("ch105")),
+            ("第一〇二話", Some("ch102")),
+            ("第3話 その②", Some("ch03.2")),
             ("extra", None),
         ] {
             assert_eq!(chapter_id_from_name(name).as_deref(), id, "{name}");
@@ -973,6 +1192,7 @@ mod tests {
                 id: id.into(),
                 title: None,
                 project: format!("{CHAPTERS}/{id}.khrproj"),
+                site_url: None,
             })
             .into();
         library.create(&series)?;

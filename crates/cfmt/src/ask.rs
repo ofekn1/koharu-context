@@ -3,10 +3,13 @@
 //! which asked once for versions only.
 //!
 //! An ask has its lines in reading order, each a Rewrite line the model may give new English for or
-//! a Context line that goes along so it knows the scene, and the series-text switch. Every call
-//! sends the setup as Koharu holds it then (the lines' Japanese, tags and English now, the
-//! characters and terms that come up in them and the pinned ones, the series' own text when the
-//! switch is on), then the thread. So a line added since, or a version written, is in the next call.
+//! a Context line that goes along so it knows the scene, and two switches: the series text and the
+//! page. Every call sends the setup as Koharu holds it then (the lines' Japanese, tags and English
+//! now, the characters and terms that come up in them and the pinned ones, the series' own text
+//! and the Rewrite lines' pages as images when their switches are on), then the thread. So a line
+//! added since, or a version written, is in the next call, and a page that goes, goes every call.
+//! The page is for what the art shows, which no tag holds: a sign, a gag, a face. It goes only to a
+//! model that reads images ([`crate::llm::ReadsImages`]); another gets the ask without it.
 //!
 //! A reply is prose, as in a chat, and may end with a `<versions>` block: a JSON array of versions,
 //! each an object from Rewrite line ID to English. Only whole versions are kept. The prompts are
@@ -34,8 +37,11 @@ use serde::{Deserialize, Serialize};
 use specta::Type;
 
 use crate::{
-    contract::{CallInputs, Chat, ChatRequest, Line, Message, Prompt, REASONING_ROOM, ReplyFormat},
-    llm::{BudgetExceeded, Estimate, ModelInfo, estimate_message_tokens},
+    contract::{
+        CallInputs, Chat, ChatRequest, Line, Message, PageImage, Prompt, REASONING_ROOM,
+        ReplyFormat,
+    },
+    llm::{BudgetExceeded, Estimate, ModelInfo, PAGE_IMAGE_TOKENS, estimate_message_tokens},
     runs::{BlockTranslation, ChapterTranslation, RunLog, Runs, split_ref, write_json},
     send::{self, Chapter, ChapterBlock, Control, SendModel, replaced},
     series::Series,
@@ -130,6 +136,10 @@ pub struct Setup {
     pub lines: Vec<AskLine>,
     /// The series' summary, notes and style rules go out.
     pub series_text: bool,
+    /// The Rewrite lines' pages go out as images, with the first message, to a model that reads
+    /// them. Asks saved before it had the switch load with it off.
+    #[serde(default)]
+    pub page_image: bool,
 }
 
 /// A version's English for one line.
@@ -147,6 +157,9 @@ pub struct VersionLine {
 pub enum Turn {
     Asked {
         text: String,
+        /// The pages whose images went with it. Asks saved before the page switch load with none.
+        #[serde(default)]
+        pages: Vec<u32>,
         at: String,
     },
     Replied {
@@ -164,10 +177,7 @@ pub enum Turn {
         at: String,
     },
     /// The setup changed after the thread started; it's the new one.
-    Changed {
-        setup: Setup,
-        at: String,
-    },
+    Changed { setup: Setup, at: String },
     /// A version written into Koharu, as one undo step.
     Wrote {
         /// The [`Turn::Replied`] it came from, by its place in the thread.
@@ -235,9 +245,43 @@ pub struct Prepared {
     opening: String,
     /// The Rewrite lines as the contract numbers them, and their blocks.
     rewrite: Vec<(Line, ChapterBlock)>,
+    /// The Rewrite lines' pages, in reading order.
     pages: Vec<u32>,
+    /// Their images, once [`Prepared::attach_pages`] gave them: they go with the first message.
+    images: Vec<PageImage>,
     series: String,
     chapter: String,
+}
+
+/// What the next question should cost, and how much of it is the pages' images.
+#[derive(Clone, Debug, Serialize, Type)]
+pub struct AskEstimate {
+    pub estimate: Estimate,
+    /// None when no page goes.
+    pub pages_usd: Option<f64>,
+}
+
+/// The images of `pages` (numbered from 1, as the lines number them) as `snapshot` holds them:
+/// the page as imported, with its Japanese, not the cleaned and lettered one. The scene is what
+/// the model needs, and the lines' English is in the message already.
+pub async fn page_images(
+    snapshot: &koharu_scene::Snapshot,
+    pages: &[u32],
+) -> Result<Vec<PageImage>> {
+    let source = koharu_scene::AssetRole::new("source")?;
+    let all = snapshot.pages().collect::<Vec<_>>();
+    let mut images = Vec::new();
+    for &number in pages {
+        let page = all
+            .get((number as usize).saturating_sub(1))
+            .with_context(|| format!("the chapter has no page {number}"))?;
+        let asset = snapshot
+            .asset(page.id(), &source)?
+            .with_context(|| format!("page {number} has no image"))?;
+        let bytes = snapshot.read_blob(asset.blob).await?;
+        images.push(tokio::task::spawn_blocking(move || PageImage::new(number, &bytes)).await??);
+    }
+    Ok(images)
 }
 
 /// The lines, each with the English Koharu holds under it.
@@ -378,21 +422,35 @@ pub fn prepare(
         opening,
         rewrite,
         pages,
+        images: Vec::new(),
         series: whole.series,
         chapter: whole.chapter,
     })
 }
 
 impl Prepared {
+    /// The Rewrite lines' pages, whose images go out with the page switch on.
+    pub fn pages(&self) -> &[u32] {
+        &self.pages
+    }
+
+    /// Sends `images`, the pages' ([`page_images`]), with every call's first message. Only for a
+    /// setup with the page switch on and a model that reads images.
+    pub fn attach_pages(&mut self, images: Vec<PageImage>) {
+        self.images = images;
+    }
+
     /// Every message a call sends: the prompt, the setup with the first question, then the thread,
     /// and `next`. A version written or a change to the setup goes along as a note before the
-    /// question after it.
+    /// question after it. The pages' images, when attached, go with the first message, as the
+    /// setup does: so every call sends them.
     pub fn messages(&self, turns: &[Turn], next: &str) -> Vec<Message> {
         let mut messages = Vec::new();
         let mut notes = Vec::<String>::new();
         let question = |messages: &mut Vec<Message>, notes: &mut Vec<String>, text: &str| {
             let mut content = String::new();
-            if messages.is_empty() {
+            let first = messages.is_empty();
+            if first {
                 content.push_str(&self.opening);
                 content.push_str("\n\n");
             }
@@ -400,14 +458,20 @@ impl Prepared {
                 content.push_str(&format!("({note})\n\n"));
             }
             content.push_str(text);
-            messages.push(Message::new("user", content));
+            let mut message = Message::new("user", content);
+            if first {
+                message.images = self.images.clone();
+            }
+            messages.push(message);
         };
         for turn in turns {
             match turn {
                 Turn::Asked { text, .. } => question(&mut messages, &mut notes, text),
                 Turn::Replied { raw, .. } => messages.push(Message::new("assistant", raw.clone())),
                 Turn::Changed { .. } => notes.push(
-                    "I changed which lines you get: the lines above are the ones now.".to_owned(),
+                    "I changed what you get with the lines: the first message above is as it is \
+now."
+                        .to_owned(),
                 ),
                 Turn::Wrote {
                     version,
@@ -453,7 +517,10 @@ impl Prepared {
     }
 
     /// What asking `next` after `turns` on `model` should cost before a repair: one call, with
-    /// room for reasoning, and the input count corrected by the series' past runs on the model.
+    /// room for reasoning, and the text's count corrected by the series' past runs on the model.
+    /// With `pages`, the pages' images go too, whether attached yet or not, so an estimate needn't
+    /// make them.
+    #[allow(clippy::too_many_arguments)]
     pub fn estimate(
         &self,
         turns: &[Turn],
@@ -461,21 +528,36 @@ impl Prepared {
         info: &ModelInfo,
         model: &SendModel,
         runs: &Runs,
-    ) -> Result<Estimate> {
+        pages: bool,
+    ) -> Result<AskEstimate> {
         let correction = runs.input_correction(&model.id())?;
-        let counted = estimate_message_tokens(&self.messages(turns, next));
+        let mut messages = self.messages(turns, next);
+        for message in &mut messages {
+            message.images.clear();
+        }
+        let counted = estimate_message_tokens(&messages);
+        let image_tokens = if pages {
+            PAGE_IMAGE_TOKENS * self.pages.len() as u64
+        } else {
+            0
+        };
+        // The correction is worked out from Send's calls, which are text alone.
         let input_tokens = correction
             .as_ref()
-            .map_or(counted, |correction| correction.apply(counted));
+            .map_or(counted, |correction| correction.apply(counted))
+            + image_tokens;
         let output_tokens =
             info.with_reasoning(self.expected_output_tokens(), model.effort.as_deref());
-        Ok(Estimate {
-            calls: 1,
-            input_tokens,
-            output_tokens,
-            cost_usd: info.cost(input_tokens, output_tokens),
-            models: [info.model.clone()].into(),
-            correction,
+        Ok(AskEstimate {
+            estimate: Estimate {
+                calls: 1,
+                input_tokens,
+                output_tokens,
+                cost_usd: info.cost(input_tokens, output_tokens),
+                models: [info.model.clone()].into(),
+                correction,
+            },
+            pages_usd: pages.then(|| info.cost(image_tokens, 0)),
         })
     }
 
@@ -601,7 +683,16 @@ pub async fn reply(
     if question.is_empty() {
         bail!("ask something first");
     }
-    let estimate = prepared.estimate(&ask.turns, question, info, model, runs)?;
+    let estimate = prepared
+        .estimate(
+            &ask.turns,
+            question,
+            info,
+            model,
+            runs,
+            !prepared.images.is_empty(),
+        )?
+        .estimate;
     if estimate.cost_usd > cap_usd {
         return Err(BudgetExceeded(format!(
             "the estimate (${:.4}) is over the ${cap_usd:.2} cap",
@@ -730,6 +821,7 @@ pub async fn reply(
     let at = crate::runs::now().to_rfc3339();
     ask.turns.push(Turn::Asked {
         text: question.to_owned(),
+        pages: prepared.images.iter().map(|image| image.page).collect(),
         at: at.clone(),
     });
     ask.turns.push(Turn::Replied {
@@ -1026,7 +1118,75 @@ mod tests {
                 })
                 .collect(),
             series_text: false,
+            page_image: false,
         }
+    }
+
+    #[test]
+    fn the_page_goes_with_the_first_message_of_every_call_and_counts_in_the_estimate() {
+        let folder = tempfile::tempdir().unwrap();
+        let runs = Runs::new(folder.path());
+        let blocks = [
+            held(block(1, "トモ！", None), "Tomo!"),
+            held(block(2, "はい", None), "Yes"),
+        ];
+        let mut prepared =
+            prepare(&series(), "ch01", &blocks, true, &setup(&blocks, &[1])).unwrap();
+        assert_eq!(prepared.pages(), [2]);
+        let model = SendModel::default();
+        let without = prepared
+            .estimate(&[], "Why?", &info(), &model, &runs, false)
+            .unwrap();
+        assert_eq!(without.pages_usd, None);
+        let with = prepared
+            .estimate(&[], "Why?", &info(), &model, &runs, true)
+            .unwrap();
+        assert_eq!(
+            with.estimate.input_tokens,
+            without.estimate.input_tokens + PAGE_IMAGE_TOKENS
+        );
+        let page = with.pages_usd.unwrap();
+        assert!((with.estimate.cost_usd - without.estimate.cost_usd - page).abs() < 1e-12);
+
+        let mut png = Vec::new();
+        image::DynamicImage::new_rgb8(2000, 2800)
+            .write_to(&mut std::io::Cursor::new(&mut png), image::ImageFormat::Png)
+            .unwrap();
+        let image = PageImage::new(2, &png).unwrap();
+        assert_eq!((image.width, image.height), (914, 1280));
+        prepared.attach_pages(vec![image]);
+        let turns = [
+            Turn::Asked {
+                text: "Why?".into(),
+                pages: vec![2],
+                at: String::new(),
+            },
+            Turn::Replied {
+                text: "Because.".into(),
+                versions: Vec::new(),
+                raw: "Because.".into(),
+                model: model.clone(),
+                run: "ask/1".into(),
+                cost_usd: None,
+                seconds: 1.0,
+                at: String::new(),
+            },
+        ];
+        let messages = prepared.messages(&turns, "And?");
+        let images = messages
+            .iter()
+            .map(|message| message.images.len())
+            .collect::<Vec<_>>();
+        assert_eq!(images, [0, 1, 0, 0], "system, first question, reply, next");
+        // A run log keeps which page went, not the image.
+        let logged = serde_json::to_value(&messages[1]).unwrap();
+        assert_eq!(
+            logged["images"],
+            serde_json::json!([{"page": 2, "width": 914, "height": 1280}])
+        );
+        // An ask saved before the switch loads with it off.
+        let old: Setup = serde_json::from_str(r#"{"lines": [], "series_text": true}"#).unwrap();
+        assert!(!old.page_image);
     }
 
     #[test]

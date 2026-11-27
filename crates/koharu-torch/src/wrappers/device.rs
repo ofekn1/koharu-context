@@ -59,6 +59,17 @@ impl Cuda {
         unsafe_torch!(koharu_torch_sys::cuda::atc_synchronize(device_index));
     }
 
+    /// Gives the GPU back what libtorch's caching allocator keeps of freed tensors, a dropped
+    /// model's weights among them: the device counts it as used until then. Does nothing while
+    /// libtorch isn't loaded or no CUDA device is present.
+    pub fn empty_cache() {
+        // Before a model loads the runtime may not have loaded libtorch, and asking for the
+        // device count would then load the shim from the library path.
+        if koharu_torch_sys::cuda::at_libtorch_loaded() && Self::device_count() > 0 {
+            unsafe { koharu_torch_sys::cuda::at_accelerator_empty_cache() };
+        }
+    }
+
     /// Returns true if cudnn is enabled by the user.
     ///
     /// This does not indicate whether cudnn is actually usable.

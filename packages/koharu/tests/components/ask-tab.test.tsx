@@ -13,7 +13,7 @@ import {
   type AskLines,
   type ChapterSend,
   type EntityId,
-  type Estimate,
+  type AskEstimate,
   type ProjectInfo,
   type SendModel,
 } from '@koharu/bridge/protocol'
@@ -66,14 +66,19 @@ const lines: AskLines = {
   glossary: ['kero'],
 }
 
-const estimate: Estimate = {
-  calls: 1,
-  input_tokens: 1500,
-  output_tokens: 600,
-  cost_usd: 0.004,
-  models: ['a/model'],
-  correction: null,
+const estimate: AskEstimate = {
+  estimate: {
+    calls: 1,
+    input_tokens: 1500,
+    output_tokens: 600,
+    cost_usd: 0.004,
+    models: ['a/model'],
+    correction: null,
+  },
+  pages_usd: null,
 }
+
+const textOnly = 'OpenRouter lists only text input for this model.'
 
 const version = [
   { layer: layers[0], id: '7-2', english: "You're going?" },
@@ -107,12 +112,17 @@ const replied: Ask = {
   ],
 }
 
-function open(models = [{ model: cloud, name: 'A model' }]) {
+function open(
+  models: { model: SendModel; name: string }[] = [{ model: cloud, name: 'A model' }],
+  saved: SendModel | null = null,
+) {
   vi.spyOn(commands, 'getProject').mockResolvedValue(project)
   vi.spyOn(commands, 'getChapterSend').mockResolvedValue(send)
   vi.spyOn(commands, 'listSendModels').mockResolvedValue(models)
+  vi.spyOn(commands, 'getDefaultSendModel').mockResolvedValue(saved)
   vi.spyOn(commands, 'getAskLines').mockResolvedValue(lines)
   vi.spyOn(commands, 'estimateAsk').mockResolvedValue(estimate)
+  vi.spyOn(commands, 'sendModelReadsImages').mockResolvedValue({ reads: false, reason: textOnly })
   vi.spyOn(commands, 'previewVersion').mockResolvedValue([])
   queryClient.setQueryData(projectKey, project)
   return render(
@@ -146,7 +156,13 @@ describe('Ask', () => {
     expect(screen.getByText('もう帰るの？')).toBeInTheDocument()
     expect(screen.getByText(/1 entry comes up in these lines/)).toBeInTheDocument()
     expect(screen.getByText('Kero')).toBeInTheDocument()
-    expect(screen.getByRole('switch')).toBeChecked()
+    expect(screen.getByRole('switch', { name: /Series summary/ })).toBeChecked()
+    // The model picked reads no images: the page switch is greyed out, with why.
+    expect(screen.getByRole('switch', { name: 'Page 7, as an image' })).toHaveAttribute(
+      'aria-disabled',
+      'true',
+    )
+    expect(screen.getByText(textOnly)).toBeInTheDocument()
 
     // A line goes to Context, and the line before joins as context.
     const row = screen.getByRole('group', { name: '7-3: Rewrite or Context' })
@@ -172,6 +188,45 @@ describe('Ask', () => {
     expect(screen.getByRole('button', { name: 'Change' })).toBeInTheDocument()
     expect(screen.queryByText('What the model gets')).not.toBeInTheDocument()
     expect(screen.getByText(/A model · \$0\.0031 · 4 s/)).toBeInTheDocument()
+  })
+
+  it('sends the page with the switch on, says what it costs, and marks the question', async () => {
+    const asked = vi.spyOn(commands, 'ask').mockResolvedValue({
+      ...replied,
+      setup: { ...replied.setup, page_image: true },
+      turns: replied.turns.map((turn) => (turn.kind === 'asked' ? { ...turn, pages: [7] } : turn)),
+    })
+    open()
+    vi.spyOn(commands, 'sendModelReadsImages').mockResolvedValue({ reads: true, reason: null })
+    vi.spyOn(commands, 'estimateAsk').mockImplementation(async (_model, setup) =>
+      setup.page_image
+        ? { estimate: { ...estimate.estimate, cost_usd: 0.009 }, pages_usd: 0.005 }
+        : estimate,
+    )
+
+    const page = await screen.findByRole('switch', { name: 'Page 7, as an image' })
+    await vi.waitFor(() => expect(page).not.toHaveAttribute('aria-disabled', 'true'))
+    expect(page).not.toBeChecked()
+    await userEvent.click(page)
+    expect(useAskState.getState().open?.setup.page_image).toBe(true)
+    expect(
+      await screen.findByText(/next about \$0\.009, \$0\.005 of it the page/),
+    ).toBeInTheDocument()
+
+    await userEvent.click(screen.getByRole('button', { name: 'What does this play on?' }))
+    await vi.waitFor(() =>
+      expect(asked).toHaveBeenCalledWith(
+        1,
+        cloud,
+        expect.objectContaining({ page_image: true }),
+        null,
+        'What does this play on?',
+      ),
+    )
+    expect(await screen.findByText('with page 7')).toBeInTheDocument()
+    expect(
+      screen.getByText(/with 1 glossary entry, the series text and page 7/),
+    ).toBeInTheDocument()
   })
 
   it('previews a version while pointed at, writes it with Use, and takes it back with Undo', async () => {
@@ -248,6 +303,19 @@ describe('Ask', () => {
     await userEvent.click(within(menu).getByRole('menuitem', { name: /2 lines on page 7/ }))
     expect(opened).toHaveBeenCalledWith(replied.id)
     expect(await screen.findByText(/two words that sound the same/)).toBeInTheDocument()
+  })
+
+  it("starts on the default Send's picker saved, a model on this PC too", async () => {
+    vi.spyOn(commands, 'getLocalModel').mockResolvedValue({ loaded: true, context_length: 32768 })
+    open(
+      [
+        { model: cloud, name: 'A model' },
+        { model: local, name: 'Qwen' },
+      ],
+      local,
+    )
+    const picker = await screen.findByRole('combobox', { name: 'Model' })
+    await vi.waitFor(() => expect(picker).toHaveTextContent('Qwen'))
   })
 
   it('loads a model on this PC first when it is loaded too short', async () => {

@@ -219,13 +219,16 @@ mod tests {
     fn library_with_a_chapter() -> (tempfile::TempDir, Library) {
         let root = tempfile::tempdir().unwrap();
         let library = Library::new(root.path().join("Series"));
-        library.create(&Series::new("example-series", None)).unwrap();
+        library
+            .create(&Series::new("example-series", None))
+            .unwrap();
         library
             .update("example-series", |series| {
                 series.chapters.push(Chapter {
                     id: "ch03".into(),
                     title: Some("Three".into()),
                     project: "chapters/ch03.khrproj".into(),
+                    site_url: None,
                 });
                 Ok(())
             })

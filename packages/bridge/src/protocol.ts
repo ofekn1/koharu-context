@@ -101,6 +101,11 @@ export const commands = {
 	saveSeriesDetails: (id: string, title: string, summary: string | null, synopsis: string | null, notes: string | null, style: string | null) => __TAURI_INVOKE<null>("save_series_details", { id, title, summary, synopsis, notes, style }),
 	/**  Turns on or off sending the series' summary, notes and style rules with every Send. */
 	setSeriesTextSent: (id: string, on: boolean) => __TAURI_INVOKE<null>("set_series_text_sent", { id, on }),
+	/**
+	 *  Saves the series' fonts per tag. No chapter changes: each keeps its own copy until the fonts are
+	 *  applied in it.
+	 */
+	setSeriesFonts: (id: string, fonts: TagFonts) => __TAURI_INVOKE<null>("set_series_fonts", { id, fonts }),
 	saveSeriesCast: (id: string, characters: Character[], terms: Term[]) => __TAURI_INVOKE<null>("save_series_cast", { id, characters, terms }),
 	/**  The SFX glossary shared by every series. */
 	getSfxGlossary: () => __TAURI_INVOKE<Sfx[]>("get_sfx_glossary"),
@@ -201,23 +206,21 @@ export const commands = {
 	 */
 	answerBlockFlag: (layer: EntityId, check: Check) => __TAURI_INVOKE<null>("answer_block_flag", { layer, check }),
 	/**
-	 *  The open project's font, the one most of its text blocks have. Any project
-	 *  has one, not only a series chapter. None with no project open.
+	 *  The open chapter's fonts, for the Inspector with no block selected, and its series' when it's a
+	 *  series chapter. None with no project open.
 	 */
-	getChapterFont: () => __TAURI_INVOKE<{
+	getChapterFonts: () => __TAURI_INVOKE<{
+	chapter: ChapterFontsView,
+	/**  Its series' fonts now, None outside a series. */
+	series: SeriesFonts | null,
+} | null>("get_chapter_fonts"),
+	/**  What applying the series' fonts to the open chapter changes, for the dialog that asks first. */
+	previewSeriesFonts: () => __TAURI_INVOKE<ApplyPreview>("preview_series_fonts"),
 	/**
-	 *  The font most blocks have. None when that's no font of their own (Settings' list), or when
-	 *  the chapter has no text blocks.
+	 *  Letters the open chapter in its series' fonts as one undo step: the chapter takes a copy of
+	 *  them, and its blocks not set by hand, with `hand_set_too` every block, go on their tag's font.
 	 */
-	font: string | null,
-	/**  The blocks on another font than `font`. */
-	others: number,
-} | null>("get_chapter_font"),
-	/**
-	 *  Sets `font` on every text block of every page, or with `keep_others` only on those on the
-	 *  chapter's font now, as one undo step.
-	 */
-	setChapterFont: (font: string, keepOthers: boolean) => __TAURI_INVOKE<null>("set_chapter_font", { font, keepOthers }),
+	applySeriesFonts: (handSetToo: boolean) => __TAURI_INVOKE<null>("apply_series_fonts", { handSetToo }),
 	/**  The selected line's box from the original art, as WebP, for Review. */
 	getBlockCrop: (layer: EntityId) => __TAURI_INVOKE<CropBytes>("get_block_crop", { layer }),
 	/**  What the Chapter tab shows about Send. Free: it reads the project and the runs folder only. */
@@ -279,6 +282,16 @@ export const commands = {
 	listModelSwitches: () => __TAURI_INVOKE<ModelSwitch[]>("list_model_switches"),
 	/**  Shows or hides a model in the picker, and saves the choice. */
 	setSendModelShown: (model: SendModel, shown: boolean) => __TAURI_INVOKE<null>("set_send_model_shown", { model, shown }),
+	/**  The model the picker starts on in Send and Ask, while it shows it; None starts on Send's own. */
+	getDefaultSendModel: () => __TAURI_INVOKE<{
+	source: Source,
+	/**  OpenRouter's model ID, or the local server's name for the model. */
+	model: string,
+	/**  The reasoning effort to send, one of [`EFFORTS`]; None sends none. */
+	effort: string | null,
+} | null>("get_default_send_model"),
+	/**  Makes `model`, with its effort, the one the picker starts on, and saves it. */
+	setDefaultSendModel: (model: SendModel) => __TAURI_INVOKE<null>("set_default_send_model", { model }),
 	/**  Send's saved settings, for Settings' Features page and Send's panel. */
 	getSendSettings: () => __TAURI_INVOKE<SendSettings>("get_send_settings"),
 	saveSendSettings: (settings: SendSettings) => __TAURI_INVOKE<SendSettings>("save_send_settings", { settings }),
@@ -307,9 +320,14 @@ export const commands = {
 	openAsk: (id: string) => __TAURI_INVOKE<Ask>("open_ask", { id }).then((v) => (({...v,turns:v.turns.map(i=>i)}) as typeof v)),
 	/**
 	 *  What asking `question` of the ask `id` (a new one while None) with `setup`, on `model`,
-	 *  should cost before a repair. Free: it calls no model.
+	 *  should cost before a repair, with the page's share when it goes. Free: it calls no model.
 	 */
-	estimateAsk: (model: SendModel, setup: Setup, id: string | null, question: string) => __TAURI_INVOKE<Estimate>("estimate_ask", { model, setup, id, question }).then((v) => (({...v,correction:v.correction==null?v.correction:v.correction}) as typeof v)),
+	estimateAsk: (model: SendModel, setup: Setup, id: string | null, question: string) => __TAURI_INVOKE<AskEstimate>("estimate_ask", { model, setup, id, question }).then((v) => (({...v,estimate:({...v.estimate,correction:v.estimate.correction==null?v.estimate.correction:v.estimate.correction}),pages_usd:v.pages_usd==null?v.pages_usd:v.pages_usd}) as typeof v)),
+	/**
+	 *  Whether `model` reads images, and why not: Ask's page switch is greyed out with the reason for
+	 *  one that doesn't. Free.
+	 */
+	sendModelReadsImages: (model: SendModel) => __TAURI_INVOKE<ReadsImages>("send_model_reads_images", { model }),
 	/**
 	 *  Asks `model` `question` about the ask `id` (a new one while None) with `setup`: the paid call on
 	 *  OpenRouter and a hosted API's key, under `cap_usd`; free on this PC. Its Stop is Send's. The ask
@@ -408,6 +426,86 @@ export const commands = {
 	revert: (revision: Revision) => __TAURI_INVOKE<Reverted>("revert", { revision }),
 	/**  Brings the chapter back to `revision`, as one undo step. */
 	restoreTo: (revision: Revision) => __TAURI_INVOKE<null>("restore_to", { revision }),
+	getGallery: () => __TAURI_INVOKE<GalleryStatus>("get_gallery"),
+	setGallery: (on: boolean) => __TAURI_INVOKE<GalleryStatus>("set_gallery", { on }),
+	/**  Every site the site readers read, in the order they're listed. */
+	listSites: () => __TAURI_INVOKE<Site[]>("list_sites"),
+	/**
+	 *  Opens the sign-in page of the site `site` in a window of its own, and answers once the user
+	 *  closes it, signed in or not; while it's open, another call brings it forward and answers at
+	 *  once.
+	 */
+	signInSite: (site: string) => __TAURI_INVOKE<null>("sign_in_site", { site }),
+	/**
+	 *  Closes the site's sign-in window, which answers its `sign_in_site`. Fork: Settings' Cancel;
+	 *  upstream's page has none.
+	 */
+	closeSignIn: (site: string) => __TAURI_INVOKE<null>("close_sign_in", { site }),
+	/**
+	 *  The name of the account signed in to the site `site`, `None` when no one is, or when the site
+	 *  can't name it (see `names_account`).
+	 */
+	getAccount: (site: string) => __TAURI_INVOKE<string | null>("get_account", { site }),
+	/**  Forgets the site's sign-in. It only clears the browser's cookies, so no site is asked. */
+	signOutSite: (site: string) => __TAURI_INVOKE<null>("sign_out_site", { site }),
+	/**
+	 *  The chapters the site at `url` lists: at a series' page, or at a chapter's, where most sites
+	 *  list its series too. Each address is written as a chapter's `site_url` is, so the window can
+	 *  match them to the series' chapters, which it does itself: the site's list is kept for a while,
+	 *  and the series can change meanwhile.
+	 */
+	listSiteChapters: (url: string) => __TAURI_INVOKE<SiteListing>("list_site_chapters", { url }),
+	/**
+	 *  Downloads the chapter at `url` and adds it to the series `series` as `chapter`, with its site
+	 *  address, then opens it when `open` says so: Add chapter opens it, and the series home's site
+	 *  chapters add one after another without. `link`, when given, is the series' page on the site,
+	 *  which the series is linked to once the chapter is in. `on_pages` hears each page as it comes
+	 *  in.
+	 * 
+	 *  Every page is downloaded before anything is made, and the chapter is then made through Add
+	 *  chapter's own path. Fork: upstream opens the project first and adds each page as it arrives,
+	 *  so a page that fails leaves a part-made project. A series' chapter is never part-made: a
+	 *  failure or a Stop leaves the series as it was, as a failed batch chapter is taken back out.
+	 */
+	addSiteChapter: (series: string, chapter: string, title: string | null, url: string, link: string | null, open: boolean, onPages: Channel<SitePages>) => __TAURI_INVOKE<null>("add_site_chapter", { series, chapter, title, url, link, open, onPages }),
+	/**
+	 *  Checks every chapter the series home would add from the series' site before any is made: each
+	 *  ID is free and in the list once, and no chapter is in the series already. The chapters are
+	 *  then added one at a time with `add_site_chapter`, so a chapter that fails can be tried again
+	 *  alone while the rest go on.
+	 */
+	checkSiteChapters: (series: string, chapters: SiteAdd[]) => __TAURI_INVOKE<null>("check_site_chapters", { series, chapters }),
+	/**
+	 *  Links the series to its page on a site at `url`, and gives each matched chapter that site
+	 *  chapter's address, so the series home knows which of the site's chapters it has. With no
+	 *  `url`, the link is removed and the chapters keep their addresses, so linking again matches
+	 *  them as they were.
+	 */
+	linkSeriesSite: (series: string, url: string | null, matches: SiteMatch[]) => __TAURI_INVOKE<null>("link_series_site", { series, url, matches }),
+	/**
+	 *  Opens the site's page at `url` in a window of its own, where the user passes its robot check,
+	 *  and answers once they close it. The check's cookie is then in the browser's profile, which
+	 *  every site request reads. Fork: upstream has no robot check.
+	 */
+	openSiteCheck: (url: string) => __TAURI_INVOKE<null>("open_site_check", { url }),
+	/**  Stops the chapter that's downloading before its next page. Nothing happens when none is. */
+	stopSiteChapter: () => __TAURI_INVOKE<void>("stop_site_chapter"),
+	/**  The page of the site `site`'s search for `query` that `next` starts. */
+	searchSite: (site: string, query: string, next: string | null) => __TAURI_INVOKE<Listing>("search_site", { site, query, next }),
+	/**  The page of the site `site`'s list `catalog` that `next` starts. */
+	browseSite: (site: string, catalog: Catalog, next: string | null) => __TAURI_INVOKE<Listing>("browse_site", { site, catalog, next }),
+	/**
+	 *  The cover at `url` of the series at `series`, through its site's reader, as sites refuse it to
+	 *  the main window's page.
+	 */
+	getSiteCover: (series: string, url: string) => __TAURI_INVOKE<CoverBytes>("get_site_cover", { series, url }),
+	/**
+	 *  Makes a series from a site's: `title`, its short name `id`, linked to its page at `url`, with
+	 *  the site's cover at `cover` when it has one. The cover is kept as a picked one is, and the
+	 *  series list sizes it as it does every cover. A cover that doesn't come leaves the series
+	 *  without one, not unmade.
+	 */
+	createSiteSeries: (title: string, id: string, url: string, cover: string | null) => __TAURI_INVOKE<string>("create_site_series", { title, id, url, cover }),
 };
 
 /* Types */
@@ -448,6 +546,30 @@ export type AnalysisRegion = {
 	label: string | null,
 };
 
+/**  What applying the series' fonts changes, for the dialog that asks first. */
+export type ApplyPreview = {
+	rows: ApplyRow[],
+	/**  The blocks set by hand, which keep their font unless the user ticks them too. */
+	hand_set: BlockFont[],
+	/**  The blocks not set by hand that change. */
+	changes: number,
+};
+
+/**  A tag's row in the Apply dialog. */
+export type ApplyRow = {
+	block_type: BlockType,
+	/**
+	 *  The font most of the tag's blocks not set by hand letter in now. None for Settings' list,
+	 *  or when it has no such block.
+	 */
+	now: TagFont | null,
+	after: TagFont | null,
+	/**  Its blocks not set by hand. */
+	blocks: number,
+	/**  Of those, the ones that letter in another font after. */
+	changes: number,
+};
+
 /**  One ask about lines of a chapter. */
 export type Ask = {
 	/**  When it began, as a run's ID is: `20261119-142200`. */
@@ -456,6 +578,13 @@ export type Ask = {
 	chapter: string,
 	setup: Setup,
 	turns: Turn[],
+};
+
+/**  What the next question should cost, and how much of it is the pages' images. */
+export type AskEstimate = {
+	estimate: Estimate,
+	/**  None when no page goes. */
+	pages_usd: number | null,
 };
 
 /**  A line in an ask. */
@@ -579,6 +708,17 @@ export type BlockChange = {
 	reason: string | null,
 };
 
+/**  A text block's font, as the Inspector and the Apply dialog show it. */
+export type BlockFont = {
+	layer: EntityId,
+	page: EntityId,
+	/**  The page's place in the chapter, from 1. */
+	page_number: number,
+	block_type: BlockType,
+	/**  Its own font. None when it letters in its tag's font, or with no copy in Settings' list. */
+	own: TagFont | null,
+};
+
 /**
  *  The prototype's block types. The variants are stored by position, so new ones go at the end and
  *  none is ever removed or reordered.
@@ -638,6 +778,16 @@ export type CastImport = {
 };
 
 /**
+ *  A list a site has besides its search, as Mihon's catalogue sources have
+ *  popular and latest.
+ */
+export type Catalog = "popular" | 
+/**  Recently updated. */
+"latest" | 
+/**  Series still running, as the site lists them. */
+"ongoing";
+
+/**
  *  What kind of thing a term is, to sort and filter a long glossary by. A fixed list, so
  *  one series' categories match another's. Send never gets it.
  */
@@ -655,6 +805,8 @@ export type Chapter = {
 	title: string | null,
 	/**  The chapter's Koharu project, relative to the series folder. */
 	project: string,
+	/**  Its page on the site it was added from, which keeps it from being added twice. */
+	site_url?: string | null,
 };
 
 export type ChapterExport = {
@@ -664,14 +816,28 @@ export type ChapterExport = {
 	error: string | null,
 };
 
-export type ChapterFont = {
+export type ChapterFonts = {
+	chapter: ChapterFontsView,
+	/**  Its series' fonts now, None outside a series. */
+	series: SeriesFonts | null,
+};
+
+/**  The chapter's fonts for the Inspector with no block selected. */
+export type ChapterFontsView = {
+	/**  The chapter's copy, None before the series' fonts were applied to it. */
+	copy: TagFonts | null,
+	/**  Every text block in reading order. */
+	blocks: BlockFont[],
 	/**
-	 *  The font most blocks have. None when that's no font of their own (Settings' list), or when
-	 *  the chapter has no text blocks.
+	 *  The font most blocks have, None when that's no font of their own. With no copy, a block on
+	 *  another font was set by hand.
 	 */
-	font: string | null,
-	/**  The blocks on another font than `font`. */
-	others: number,
+	most_common: string | null,
+	/**
+	 *  The blocks set by hand: with a copy, those with a font of their own; without one, those on
+	 *  another font than `most_common`.
+	 */
+	hand_set: EntityId[],
 };
 
 export type ChapterSend = {
@@ -741,6 +907,8 @@ export type ChapterState = {
 	cleaned_pages: number,
 	/**  When its project was last saved, in Unix milliseconds. */
 	edited: number | null,
+	/**  Its copy of the series' fonts, None when they were never applied to it. */
+	fonts: TagFonts | null,
 	error: string | null,
 };
 
@@ -814,8 +982,8 @@ export type Cleaning =
 /**  Cleaned now: the page already has its cleanup. */
 "now" | 
 /**
- *  In the page's removal mask, for its Inpaint. Cleaning it first would leave a cleanup on the
- *  page, and Inpaint skips a page that has one, so the rest of the page would never be cleaned.
+ *  In the page's removal mask, for its Inpaint, which cleans it with the rest of the page's
+ *  Japanese in one run.
  */
 "at_inpaint" | "no";
 
@@ -996,6 +1164,16 @@ export type Frame = {
 	angle_degrees: number,
 };
 
+/**  The Gallery switch, and whether this run of Koharu can sign in with it. */
+export type GalleryStatus = {
+	on: boolean,
+	/**
+	 *  Whether the sign-in windows reach the sites: Chromium reads the switch only when Koharu
+	 *  starts, so after turning it on this waits for a restart.
+	 */
+	online: boolean,
+};
+
 export type GeminiConfig = Record<string, never>;
 
 export type Gender = "male" | "female" | "nonbinary" | "unknown";
@@ -1150,6 +1328,16 @@ export type LineFlag = {
 	check: Check,
 	/**  What to look at, for the user. */
 	note: string,
+};
+
+/**  One page of a search or a catalog. */
+export type Listing = {
+	series: SeriesLink[],
+	/**
+	 *  Where the next page starts, as only its extension reads it; `None`
+	 *  on the last.
+	 */
+	next: string | null,
 };
 
 export type LmStudioConfig = {
@@ -1394,6 +1582,15 @@ export type ReadBox = { outcome: "added"; value: Added } |
 /**  The box's center was on this block, which the Read tool selects instead. */
 { outcome: "existing"; value: EntityId };
 
+/**
+ *  Whether a model reads images, and if not, why, or why it isn't known: shown under Ask's page
+ *  switch.
+ */
+export type ReadsImages = {
+	reads: boolean,
+	reason: string | null,
+};
+
 export type Reasoning = "low" | "medium" | "high" | "xhigh" | "max" | "ultra";
 
 export type Reverted = { kind: "done" } | 
@@ -1504,11 +1701,23 @@ export type Series = {
 	send_series_text?: boolean,
 	/**  The cover's file name in the series folder. */
 	cover: string | null,
+	/**  The series' page on a site the gallery reads, where Add chapter starts. */
+	site_url?: string | null,
 	chapters?: Chapter[],
 	characters?: Character[],
 	terms?: Term[],
 	/**  Words the user marked *Not a name* in the name scan, which it no longer lists. */
 	not_names?: string[],
+	/**  The font per tag its chapters letter in. Each chapter keeps its own copy. */
+	fonts?: TagFonts,
+};
+
+export type SeriesFonts = {
+	series: string,
+	title: string,
+	/**  The chapter's ID in the series. */
+	chapter: string,
+	fonts: TagFonts,
 };
 
 /**  A `series.json` picked to copy characters and terms from, such as the prototype's. */
@@ -1518,6 +1727,13 @@ export type SeriesImport = {
 	title: string | null,
 	characters: number,
 	terms: number,
+};
+
+/**  A series as a list shows it. */
+export type SeriesLink = {
+	title: string,
+	url: string,
+	cover?: string | null,
 };
 
 export type SeriesOverview = {
@@ -1537,6 +1753,13 @@ export type SeriesSummary = {
 	cover: string | null,
 	/**  Why the series' `series.json` doesn't load. */
 	error: string | null,
+	/**
+	 *  The name of the site the series is linked to, which the list shows only with the Gallery
+	 *  on.
+	 */
+	site: string | null,
+	/**  The series' page on its site, so the gallery knows a site's series is in Koharu. */
+	site_url: string | null,
 };
 
 /**  What an ask sends besides the thread. */
@@ -1545,6 +1768,11 @@ export type Setup = {
 	lines: AskLine[],
 	/**  The series' summary, notes and style rules go out. */
 	series_text: boolean,
+	/**
+	 *  The Rewrite lines' pages go out as images, with the first message, to a model that reads
+	 *  them. Asks saved before it had the switch load with it off.
+	 */
+	page_image?: boolean,
 };
 
 /**  One sound effect. A pick writes the first form as the block's Japanese. */
@@ -1552,6 +1780,73 @@ export type Sfx = {
 	source_ja: string[],
 	english: string,
 	note: string | null,
+};
+
+/**  A site the site readers read. */
+export type Site = {
+	id: string,
+	name: string,
+	/**  Whether it has a sign-in. */
+	signIn: boolean,
+	/**  Whether Koharu can tell who is signed in to it. */
+	namesAccount: boolean,
+	/**  The lists it has besides its search. */
+	catalogs: Catalog[],
+};
+
+/**  A site chapter the series home would add, with the ID the user gave it. */
+export type SiteAdd = {
+	id: string,
+	url: string,
+};
+
+export type SiteChapter = {
+	title: string,
+	url: string,
+	/**  Paid and not bought, or otherwise not readable by the signed-in user. */
+	locked: boolean,
+	/**  The chapter ID its title gives, empty when the title has no number. */
+	id: string,
+};
+
+/**  A site's chapters, as Add chapter and the series home list them for a series. */
+export type SiteChapters = {
+	/**  The site's name. */
+	site: string,
+	/**  The series' title and cover address on the site, when it lists a series there. */
+	title: string | null,
+	cover: string | null,
+	/**
+	 *  Whether the site lists a series' chapters at the address, so the series can be linked to
+	 *  it. At a chapter's page where it lists no series, the chapter is listed alone.
+	 */
+	series: boolean,
+	/**  The listed chapter's address, when the address is a chapter's. */
+	pasted: string | null,
+	/**  In the site's order. */
+	chapters: SiteChapter[],
+};
+
+/**  What a site answers when asked for its chapters. */
+export type SiteListing = {
+	kind: "listed",
+} & SiteChapters | 
+/**
+ *  The site wants a robot check before it answers. Passed in a window of Koharu's own, with
+ *  `open_site_check`, its requests then carry the check's cookie.
+ */
+{ kind: "robotCheck"; site: string };
+
+/**  A series' chapter and the site chapter it is, as linking matches them. */
+export type SiteMatch = {
+	chapter: string,
+	url: string,
+};
+
+/**  How far a site chapter's download is, which `add_site_chapter` tells as it goes. */
+export type SitePages = {
+	done: number,
+	total: number,
 };
 
 /**
@@ -1585,6 +1880,26 @@ export type TagEdit = ({ block_type: BlockType }) & { addressee?: never; refers_
 	character: string,
 	on: boolean,
 } }) & { addressee?: never; block_type?: never; reviewed?: never; speaker?: never; translate?: never } | ({ reviewed: boolean }) & { addressee?: never; block_type?: never; refers_to?: never; speaker?: never; translate?: never };
+
+/**
+ *  A font as a block letters in it: the family, and its weight and style when not the family's
+ *  regular one.
+ */
+export type TagFont = {
+	font: string,
+	weight?: number | null,
+	style?: FontStyle | null,
+};
+
+/**  A font per tag. A tag left empty letters in dialogue's font. */
+export type TagFonts = {
+	dialogue?: TagFont | null,
+	thought?: TagFont | null,
+	narration?: TagFont | null,
+	sfx?: TagFont | null,
+	background?: TagFont | null,
+	offpanel?: TagFont | null,
+};
 
 export type Tags = {
 	block_type: BlockType,
@@ -1660,7 +1975,9 @@ export type TranslationConfig = {
 };
 
 /**  One turn of an ask's thread. */
-export type Turn = { kind: "asked"; text: string; at: string } | { kind: "replied"; 
+export type Turn = { kind: "asked"; text: string; 
+/**  The pages whose images went with it. Asks saved before the page switch load with none. */
+pages?: number[]; at: string } | { kind: "replied"; 
 /**  The reply without its `<versions>` block. */
 text: string; 
 /**  Its whole versions, each with English for every Rewrite line it was asked about. */

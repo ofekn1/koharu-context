@@ -13,7 +13,7 @@ use anyhow::{Context as _, Result, anyhow, bail};
 use cfmt::{
     after_write, agent,
     flags::{self, Check, LineFlag},
-    font::{self, ChapterFont},
+    font::{self, ApplyPreview, TagFonts},
     labels,
     llm::{
         self, Budget, Estimate, Hosted, KeyInfo, LocalModel, LocalServer, ModelInfo, OpenRouter,
@@ -30,7 +30,7 @@ use cfmt::{
 use image::RgbaImage;
 use koharu_desktop::Desktop;
 use koharu_pipeline::{Pipeline, PipelineConfig, Stage};
-use koharu_renderer::{RenderDiagnostic, Renderer};
+use koharu_renderer::{DefaultFont, DefaultFontChoice, RenderDiagnostic, Renderer};
 use koharu_scene::{Cause, Commit, EntityId, ProjectId, Revision, Snapshot, Step};
 use koharu_secrets::ExposeSecret as _;
 use koharu_translator::{ModelSelection, Provider, ProvidersConfig, Translator};
@@ -67,8 +67,24 @@ pub(crate) fn chapter_of(project: ProjectId) -> Option<(String, String)> {
 /// since upstream's edits that run the line checks own no desktop to pass it down from.
 static RENDERER: OnceLock<Renderer> = OnceLock::new();
 
-/// Called at startup with the desktop's renderer.
+/// Called at startup with the desktop's renderer. A block with no font of its own letters in its
+/// tag's font from the chapter's copy of its series' fonts.
 pub(crate) fn use_renderer(renderer: Renderer) {
+    renderer.use_default_font(DefaultFont {
+        reads: vec![
+            <tags::Tags as koharu_scene::Component>::KIND.to_owned(),
+            <koharu_scene::TextRole as koharu_scene::Component>::KIND.to_owned(),
+        ],
+        pick: Box::new(|snapshot, content| {
+            Ok(
+                font::block_font(snapshot, content)?.map(|font| DefaultFontChoice {
+                    family: font.font,
+                    weight: font.weight,
+                    style: font.style,
+                }),
+            )
+        }),
+    });
     let _ = RENDERER.set(renderer);
 }
 
@@ -379,27 +395,76 @@ pub(crate) async fn answer_block_flag(
     Ok(())
 }
 
-/// The open project's font, the one most of its text blocks have. Any project
-/// has one, not only a series chapter. None with no project open.
+/// The open chapter's fonts, for the Inspector with no block selected, and its series' when it's a
+/// series chapter. None with no project open.
 #[tauri::command]
 #[specta::specta]
-pub(crate) async fn get_chapter_font(
+pub(crate) async fn get_chapter_fonts(
     project: State<'_, CurrentProject>,
-) -> std::result::Result<Option<ChapterFont>, Error> {
+) -> std::result::Result<Option<ChapterFonts>, Error> {
     let project = project.project.lock().await;
     let Some(project) = project.as_ref() else {
         return Ok(None);
     };
-    Ok(Some(font::chapter(&project.snapshot())?))
+    let series = match chapter_of(project.session.project_id()) {
+        Some((id, chapter)) => {
+            let series = series::library()?.load(&id)?;
+            Some(SeriesFonts {
+                title: series.display_title().to_owned(),
+                fonts: series.fonts,
+                series: id,
+                chapter,
+            })
+        }
+        None => None,
+    };
+    Ok(Some(ChapterFonts {
+        chapter: font::chapter(&project.snapshot())?,
+        series,
+    }))
 }
 
-/// Sets `font` on every text block of every page, or with `keep_others` only on those on the
-/// chapter's font now, as one undo step.
+#[derive(Clone, Debug, Serialize, Type)]
+pub struct ChapterFonts {
+    pub chapter: font::ChapterFontsView,
+    /// Its series' fonts now, None outside a series.
+    pub series: Option<SeriesFonts>,
+}
+
+#[derive(Clone, Debug, Serialize, Type)]
+pub struct SeriesFonts {
+    pub series: String,
+    pub title: String,
+    /// The chapter's ID in the series.
+    pub chapter: String,
+    pub fonts: TagFonts,
+}
+
+/// The open series chapter's series' fonts now.
+fn open_series_fonts(project: &Project) -> Result<TagFonts> {
+    let (series, _) =
+        chapter_of(project.session.project_id()).context("the project isn't a series chapter")?;
+    Ok(series::library()?.load(&series)?.fonts)
+}
+
+/// What applying the series' fonts to the open chapter changes, for the dialog that asks first.
 #[tauri::command]
 #[specta::specta]
-pub(crate) async fn set_chapter_font(
-    font: String,
-    keep_others: bool,
+pub(crate) async fn preview_series_fonts(
+    project: State<'_, CurrentProject>,
+) -> std::result::Result<ApplyPreview, Error> {
+    let project = project.project.lock().await;
+    let project = project.as_ref().context("no project is open")?;
+    let fonts = open_series_fonts(project)?;
+    Ok(font::preview(&project.snapshot(), &fonts)?)
+}
+
+/// Letters the open chapter in its series' fonts as one undo step: the chapter takes a copy of
+/// them, and its blocks not set by hand, with `hand_set_too` every block, go on their tag's font.
+#[tauri::command]
+#[specta::specta]
+pub(crate) async fn apply_series_fonts(
+    hand_set_too: bool,
     desktop: State<'_, Desktop>,
     project: State<'_, CurrentProject>,
     canvas_channel: State<'_, CanvasChannel>,
@@ -407,12 +472,13 @@ pub(crate) async fn set_chapter_font(
     let (commit, page) = {
         let mut project = project.project.lock().await;
         let project = project.as_mut().context("no project is open")?;
-        let Some(patch) = font::set(&project.snapshot(), &font, keep_others)? else {
+        let fonts = open_series_fonts(project)?;
+        let Some(patch) = font::apply(&project.snapshot(), &fonts, hand_set_too)? else {
             return Ok(());
         };
-        let cause = Cause::user("Chapter font");
+        let cause = Cause::user("Apply the series' fonts");
         let commit = project.session.commit(patch, &cause, Step::Own).await?;
-        // Every block's lettering changed, so the overflow check lays out every page again.
+        // Every block may letter differently, so the overflow check lays out every page again.
         let layers = send::blocks(&commit.snapshot)?
             .iter()
             .map(|block| block.layer)
@@ -930,6 +996,24 @@ pub(crate) fn set_send_model_shown(
     Ok(())
 }
 
+/// The model the picker starts on in Send and Ask, while it shows it; None starts on Send's own.
+#[tauri::command]
+#[specta::specta]
+pub(crate) fn get_default_send_model() -> std::result::Result<Option<SendModel>, Error> {
+    Ok(shown_models()?.default_model().cloned())
+}
+
+/// Makes `model`, with its effort, the one the picker starts on, and saves it.
+#[tauri::command]
+#[specta::specta]
+pub(crate) fn set_default_send_model(model: SendModel) -> std::result::Result<(), Error> {
+    let config = koharu_config::load::<ShownModels>("send-models")?;
+    let mut write = config.write()?;
+    write.default = Some(model);
+    write.save()?;
+    Ok(())
+}
+
 fn shown_models() -> Result<ShownModels> {
     Ok(koharu_config::load::<ShownModels>("send-models")?
         .read()?
@@ -1007,18 +1091,12 @@ pub(crate) fn local_server(source: Source) -> Result<LocalServer> {
 /// What Send reads for itself: saved with Koharu's settings, beside the MCP server's, for every
 /// series. The window shows and changes it but doesn't pass it in, so every Send honours it and a
 /// cleared webview store can't turn it back on before a paid call.
-#[derive(Clone, Copy, Debug, Deserialize, Eq, PartialEq, Serialize, Type)]
+#[derive(Clone, Copy, Debug, Default, Deserialize, Eq, PartialEq, Serialize, Type)]
 #[serde(default)]
 pub struct SendSettings {
     /// Whether the lines' who's who tags go out: spoken by, spoken to and talked about. Off, a
     /// line's tag is its type alone, and the tags stay on the lines.
     pub whos_who: bool,
-}
-
-impl Default for SendSettings {
-    fn default() -> Self {
-        Self { whos_who: false }
-    }
 }
 
 impl SendSettings {
@@ -1269,9 +1347,12 @@ pub struct TranslateModel {
     pub second_engine: Option<String>,
 }
 
+/// A model server on the PC and the model picked on it.
+type ServerModel = (LocalServer, String);
+
 /// The translate model picked beside Run, and its server when it's on one: upstream's LM Studio
 /// and OpenAI-compatible providers, at the addresses Send uses.
-fn translate_model() -> Result<(ModelSelection, TranslateHost, Option<(LocalServer, String)>)> {
+fn translate_model() -> Result<(ModelSelection, TranslateHost, Option<ServerModel>)> {
     let selection = PipelineConfig::load()?.read()?.translation.model.clone();
     let host = match selection.provider {
         Provider::Local => TranslateHost::Koharu,
@@ -1355,14 +1436,56 @@ pub(crate) async fn unload_translate_model(
     pipeline: State<'_, Pipeline>,
     second: State<'_, SecondReading>,
 ) -> std::result::Result<TranslateModel, Error> {
-    if let (_, _, Some((server, model))) = translate_model()? {
-        server.unload(&model).await?;
+    // Koharu's own models are freed even when the server's model can't be; its error then shows
+    // as Run's errors do.
+    if let Some(error) = unload_models(&pipeline, &second).await.server_error {
+        return Err(anyhow!(error).into());
     }
-    for stage in Stage::ALL {
-        pipeline.unload_model(stage);
-    }
-    second.unload().await;
     Ok(translate_state(&pipeline, &second).await?)
+}
+
+/// What [`unload_models`] freed.
+#[derive(Serialize)]
+pub(crate) struct Unloaded {
+    /// The stages whose model Koharu had loaded. A busy stage keeps its model.
+    pub stages: Vec<Stage>,
+    /// The MCP server's second OCR engine.
+    pub second_engine: Option<&'static str>,
+    /// The translate model beside Run, when LM Studio or Ollama had it loaded.
+    pub server_model: Option<String>,
+    /// Why the translate model beside Run couldn't be unloaded on its server: the server didn't
+    /// answer, say, or no model is picked beside Run.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub server_error: Option<String>,
+}
+
+/// Unloads every model Koharu or its translate server holds for it: every stage's model, the
+/// second OCR engine, and the translate model beside Run on its server. The window's Unload and
+/// the MCP server's `unload` share it, so the two free the same models. Koharu's own go first and
+/// always: a server that's stopped or set up wrong doesn't keep them on the GPU.
+pub(crate) async fn unload_models(pipeline: &Pipeline, second: &SecondReading) -> Unloaded {
+    let stages = Stage::ALL
+        .into_iter()
+        .filter(|&stage| pipeline.unload_model(stage))
+        .collect();
+    let second_engine = second.unload().await.as_ref().map(second_reading::name);
+    let server = async {
+        let (_, _, server) = translate_model()?;
+        let Some((server, model)) = server else {
+            return Ok(None);
+        };
+        Ok::<_, anyhow::Error>(server.unload(&model).await?.then_some(model))
+    };
+    let (server_model, server_error) = match server.await {
+        Ok(model) => (model, None),
+        Err(error) => (None, Some(format!("{error:#}"))),
+    };
+    Unloaded {
+        stages,
+        second_engine,
+        server_model,
+        server_error,
+    }
 }
 
 /// Whether a model on this PC is loaded in LM Studio or Ollama, and with what context. Free: it
@@ -1498,7 +1621,7 @@ pub(crate) async fn write_run(
                     .revision,
             );
         }
-        let written = match writeback::write(&project.snapshot(), &lines, &run) {
+        let written = match writeback::write(&project.snapshot(), &lines, run) {
             Ok(patch) => project
                 .session
                 .commit(patch, &cause, Step::With(revisions.clone()))

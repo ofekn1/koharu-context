@@ -17,6 +17,8 @@ async-trait = { workspace = true }
 # Fork: the MCP server.
 axum = { workspace = true }
 base64 = { workspace = true }
+# Fork: the gallery's sign-out.
+cef = { workspace = true }
 # Fork: our own crate, the context-first workflow's data.
 cfmt = { path = "../cfmt" }
 dirs = { workspace = true }
@@ -27,6 +29,8 @@ koharu-agent = { workspace = true }
 # Fork: the MCP server's settings section.
 koharu-config = { workspace = true }
 koharu-desktop = { workspace = true }
+# Fork: the gallery.
+koharu-extensions = { workspace = true }
 koharu-ml = { workspace = true }
 koharu-metrics = { workspace = true }
 koharu-pipeline = { workspace = true }
@@ -41,6 +45,8 @@ open = { workspace = true }
 parking_lot = { workspace = true }
 rayon = { workspace = true }
 rars = { workspace = true }
+# Fork: the gallery's requests, which carry the browser's cookies.
+reqwest = { workspace = true, features = ["cookies"] }
 rfd = { workspace = true }
 # Fork: the MCP server.
 rmcp = { workspace = true }
@@ -65,6 +71,7 @@ tokio-rayon = { workspace = true }
 # Fork: the MCP server's stop.
 tokio-util = { workspace = true }
 tracing = { workspace = true }
+url = { workspace = true }
 uuid = { workspace = true }
 walkdir = { workspace = true }
 webp = { workspace = true }

@@ -1,8 +1,7 @@
 import { describe, expect, it } from 'vitest'
 
-import type { Block, Check } from '@koharu/bridge/protocol'
-
 import { CHECK_NAME, COMPUTED, flagged, flagKinds, matches } from '@/components/chapter/tags'
+import type { Block, Check } from '@koharu/bridge/protocol'
 
 function block(reviewed: boolean, doubts: Block['flags'], checks: Block['line_flags']): Block {
   return { tags: { reviewed }, flags: doubts, line_flags: checks } as unknown as Block

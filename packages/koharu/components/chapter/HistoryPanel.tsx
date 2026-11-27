@@ -342,9 +342,7 @@ function Block({ page, block }: { page: PageChanges; block: BlockChange }) {
           → {value(block.after)}
         </span>
         {/* Its own reason, when the call gave one per line. */}
-        {block.reason && (
-          <span className='block text-muted-foreground italic'>{block.reason}</span>
-        )}
+        {block.reason && <span className='block text-muted-foreground italic'>{block.reason}</span>}
       </span>
     </button>
   )

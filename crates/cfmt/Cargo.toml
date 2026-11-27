@@ -8,6 +8,8 @@ publish.workspace = true
 
 [dependencies]
 anyhow = { workspace = true }
+# An ask's page images.
+base64 = { workspace = true }
 # The labels export's page images.
 image = { workspace = true }
 koharu-scene = { workspace = true }

@@ -453,6 +453,7 @@ impl GpuCompositor {
         }
     }
 
+    /// Composes `commands` under one scissor `clip`: a single page.
     #[allow(clippy::too_many_arguments)]
     pub fn render(
         &mut self,
@@ -466,12 +467,39 @@ impl GpuCompositor {
         background: [u8; 4],
         clip: [u32; 4],
     ) -> Result<()> {
+        self.render_passes(
+            device,
+            queue,
+            vello,
+            target,
+            size,
+            &[(commands, clip)],
+            erase_mask,
+            background,
+        )
+    }
+
+    /// Fork: composes each pass's commands under its own scissor clip, in order, over one
+    /// cleared target. The browser canvas's two-page spread draws each page as a pass clipped to
+    /// that page, so a raster layer reaching past its page, which a layer's geometry allows,
+    /// never draws onto the facing page or the workspace beside the shorter one.
+    #[allow(clippy::too_many_arguments)]
+    pub fn render_passes(
+        &mut self,
+        device: &wgpu::Device,
+        queue: &wgpu::Queue,
+        vello: &mut vello::Renderer,
+        target: &wgpu::TextureView,
+        size: (u32, u32),
+        passes: &[(&[CompositionCommand], [u32; 4])],
+        erase_mask: Option<&Scene>,
+        background: [u8; 4],
+    ) -> Result<()> {
         if size.0 == 0 || size.1 == 0 {
             return Ok(());
         }
-        if commands
-            .iter()
-            .any(|command| matches!(command, CompositionCommand::Vector(_)))
+        let commands = || passes.iter().flat_map(|(commands, _)| commands.iter());
+        if commands().any(|command| matches!(command, CompositionCommand::Vector(_)))
             && self
                 .overlay
                 .as_ref()
@@ -482,8 +510,7 @@ impl GpuCompositor {
         if erase_mask.is_some() && self.erase.as_ref().is_none_or(|target| target.size != size) {
             self.erase = Some(ScratchTarget::new(device, "koharu erase overlay", size));
         }
-        let active = commands
-            .iter()
+        let active = commands()
             .flat_map(|command| match command {
                 CompositionCommand::Raster(draw) => draw
                     .image
@@ -494,7 +521,7 @@ impl GpuCompositor {
                 CompositionCommand::Vector(_) => Vec::new(),
             })
             .collect::<HashSet<_>>();
-        for command in commands {
+        for command in commands() {
             if let CompositionCommand::Raster(draw) = command {
                 self.upload(device, queue, &draw.image)?;
             }
@@ -513,108 +540,113 @@ impl GpuCompositor {
                 size,
             )?;
         }
-        let clip = clipped_rect(clip, size);
         let mut clear = Some(background);
         self.draws.clear();
-        if clip[2] == 0 || clip[3] == 0 {
-            self.flush(device, queue, target, &mut clear, clip);
-            self.trim_cache_protected(&active);
-            return Ok(());
-        }
-        let mut overlay_pending = false;
-        for command in commands {
-            match command {
-                CompositionCommand::Raster(draw) => {
-                    let erased = draw.erase && erase_mask.is_some();
-                    for tile in draw.image.tiles() {
-                        let cached = self
-                            .images
-                            .get_mut(&tile.id())
-                            .expect("raster tile uploaded above");
-                        let textures = if erased {
-                            texture_bind_group(
-                                device,
-                                &self.texture_layout,
-                                &self.sampler,
-                                &cached.view,
-                                &self
-                                    .erase
-                                    .as_ref()
-                                    .expect("erase target created above")
-                                    .view,
-                            )
-                        } else {
-                            cached
-                                .bind_group
-                                .get_or_insert_with(|| {
-                                    texture_bind_group(
-                                        device,
-                                        &self.texture_layout,
-                                        &self.sampler,
-                                        &cached.view,
-                                        &self.empty_mask.view,
-                                    )
-                                })
-                                .clone()
-                        };
-                        let origin = tile.origin();
-                        let gutter = tile.gutter();
+        for &(commands, clip) in passes {
+            let clip = clipped_rect(clip, size);
+            if clip[2] == 0 || clip[3] == 0 {
+                continue;
+            }
+            let mut overlay_pending = false;
+            for command in commands {
+                match command {
+                    CompositionCommand::Raster(draw) => {
+                        let erased = draw.erase && erase_mask.is_some();
+                        for tile in draw.image.tiles() {
+                            let cached = self
+                                .images
+                                .get_mut(&tile.id())
+                                .expect("raster tile uploaded above");
+                            let textures = if erased {
+                                texture_bind_group(
+                                    device,
+                                    &self.texture_layout,
+                                    &self.sampler,
+                                    &cached.view,
+                                    &self
+                                        .erase
+                                        .as_ref()
+                                        .expect("erase target created above")
+                                        .view,
+                                )
+                            } else {
+                                cached
+                                    .bind_group
+                                    .get_or_insert_with(|| {
+                                        texture_bind_group(
+                                            device,
+                                            &self.texture_layout,
+                                            &self.sampler,
+                                            &cached.view,
+                                            &self.empty_mask.view,
+                                        )
+                                    })
+                                    .clone()
+                            };
+                            let origin = tile.origin();
+                            let gutter = tile.gutter();
+                            self.draws.push(Draw {
+                                textures,
+                                uniforms: draw_uniforms(
+                                    draw.transform
+                                        * Affine::translate((
+                                            f64::from(origin.0),
+                                            f64::from(origin.1),
+                                        )),
+                                    tile.size(),
+                                    (gutter[0], gutter[1]),
+                                    tile.resource_size(),
+                                    size,
+                                    draw.opacity.clamp(0.0, 1.0),
+                                    erased,
+                                    false,
+                                ),
+                            });
+                        }
+                    }
+                    CompositionCommand::Vector(scene) => {
+                        // Every vector batch renders into the same overlay texture, so a queued
+                        // draw of its previous contents must reach the GPU before Vello replaces
+                        // them.
+                        if overlay_pending {
+                            self.flush(device, queue, target, &mut clear, clip);
+                        }
+                        let overlay = self.overlay.as_mut().expect("vector target created above");
+                        render_vello(vello, device, queue, scene, &overlay.view, size)?;
+                        let textures = overlay
+                            .bind_group
+                            .get_or_insert_with(|| {
+                                texture_bind_group(
+                                    device,
+                                    &self.texture_layout,
+                                    &self.sampler,
+                                    &overlay.view,
+                                    &self.empty_mask.view,
+                                )
+                            })
+                            .clone();
                         self.draws.push(Draw {
                             textures,
                             uniforms: draw_uniforms(
-                                draw.transform
-                                    * Affine::translate((f64::from(origin.0), f64::from(origin.1))),
-                                tile.size(),
-                                (gutter[0], gutter[1]),
-                                tile.resource_size(),
+                                Affine::IDENTITY,
                                 size,
-                                draw.opacity.clamp(0.0, 1.0),
-                                erased,
+                                (0, 0),
+                                size,
+                                size,
+                                1.0,
                                 false,
+                                // Vello's fine stage un-premultiplies before storing its target.
+                                true,
                             ),
                         });
+                        overlay_pending = true;
                     }
-                }
-                CompositionCommand::Vector(scene) => {
-                    // Every vector batch renders into the same overlay texture, so a queued
-                    // draw of its previous contents must reach the GPU before Vello replaces
-                    // them.
-                    if overlay_pending {
-                        self.flush(device, queue, target, &mut clear, clip);
-                    }
-                    let overlay = self.overlay.as_mut().expect("vector target created above");
-                    render_vello(vello, device, queue, scene, &overlay.view, size)?;
-                    let textures = overlay
-                        .bind_group
-                        .get_or_insert_with(|| {
-                            texture_bind_group(
-                                device,
-                                &self.texture_layout,
-                                &self.sampler,
-                                &overlay.view,
-                                &self.empty_mask.view,
-                            )
-                        })
-                        .clone();
-                    self.draws.push(Draw {
-                        textures,
-                        uniforms: draw_uniforms(
-                            Affine::IDENTITY,
-                            size,
-                            (0, 0),
-                            size,
-                            size,
-                            1.0,
-                            false,
-                            // Vello's fine stage un-premultiplies before storing its target.
-                            true,
-                        ),
-                    });
-                    overlay_pending = true;
                 }
             }
+            self.flush(device, queue, target, &mut clear, clip);
         }
-        self.flush(device, queue, target, &mut clear, clip);
+        // A frame whose passes drew nothing still clears the target.
+        self.flush(device, queue, target, &mut clear, [0, 0, 0, 0]);
         // The budget is soft for the current frame: inactive least-recently-used
         // textures are victims, while every texture referenced by this render
         // remains resident even when the active working set exceeds the budget.

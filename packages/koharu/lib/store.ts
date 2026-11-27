@@ -38,7 +38,8 @@ export interface CanvasBrush {
   color: string
 }
 export type InspectorSection = 'copy' | 'type' | 'layers'
-export type ShortcutAction = CanvasTool | 'fit'
+// Fork: Previous page and Next page.
+export type ShortcutAction = CanvasTool | 'fit' | 'previous_page' | 'next_page'
 export type Shortcuts = Record<ShortcutAction, string>
 export type PipelineScope = 'page' | 'selected-pages' | 'project'
 export const pipelineStages: readonly Stage[] = ['detection', 'ocr', 'translation', 'inpainting']
@@ -65,12 +66,15 @@ interface KoharuStore {
   processingScope: PipelineScope
   processingStages: Stage[]
   settingsOpen: boolean
+  /** Whether the main window reads the open chapter, not edits it (upstream's reader). */
+  reading: boolean
   shortcuts: Shortcuts
   selectPages: (pages: EntityId[]) => void
   showInspector: (section: InspectorSection) => void
   setProcessingScope: (scope: PipelineScope) => void
   setProcessingStages: (stages: Stage[]) => void
   setSettingsOpen: (open: boolean) => void
+  setReading: (reading: boolean) => void
   selectLayers: (layers: EntityId[]) => void
   setTool: (tool: CanvasTool) => void
   setBrush: (brush: CanvasBrush) => void
@@ -91,6 +95,26 @@ export const defaultShortcuts: Shortcuts = {
   remove: 'j',
   pan: 'h',
   fit: '0',
+  // Fork: keys that aren't a character are kept by their `KeyboardEvent.key` name, lowercased.
+  previous_page: 'pageup',
+  next_page: 'pagedown',
+}
+
+// Fork: the names a shortcut shows for the keys that aren't a character.
+const keyNames: Record<string, string> = {
+  pageup: 'PgUp',
+  pagedown: 'PgDn',
+  home: 'Home',
+  end: 'End',
+}
+
+/** The keys besides characters a shortcut can be set to. */
+export const namedShortcutKey = (key: string) => Object.hasOwn(keyNames, key.toLowerCase())
+
+/** A shortcut's key as Settings and the tool bar show it. */
+export const shortcutLabel = (key: string) => {
+  const lower = key.toLowerCase()
+  return Object.hasOwn(keyNames, lower) ? keyNames[lower] : key.toUpperCase()
 }
 
 export const useKoharuStore = create<KoharuStore>()((set) => ({
@@ -115,18 +139,23 @@ export const useKoharuStore = create<KoharuStore>()((set) => ({
   processingScope: 'selected-pages',
   processingStages: [...pipelineStages],
   settingsOpen: false,
+  reading: false,
   shortcuts: defaultShortcuts,
   selectPages: (selectedPages) => set({ selectedPages: [...new Set(selectedPages)] }),
   showInspector: (inspector) => set({ inspector }),
   setProcessingScope: (processingScope) => set({ processingScope }),
   setProcessingStages: (processingStages) => set({ processingStages }),
   setSettingsOpen: (settingsOpen) => set({ settingsOpen }),
+  setReading: (reading) => set({ reading }),
   selectLayers: (selectedLayers) => set({ selectedLayers: [...new Set(selectedLayers)] }),
   setTool: (tool) => set({ tool }),
   setBrush: (brush) => set({ brush }),
   setShortcut: (action, key) =>
     set((state) => ({
-      shortcuts: { ...state.shortcuts, [action]: key.toLowerCase().slice(0, 1) },
+      shortcuts: {
+        ...state.shortcuts,
+        [action]: namedShortcutKey(key) ? key.toLowerCase() : key.toLowerCase().slice(0, 1),
+      },
     })),
   requestCanvasFit: () => set((state) => ({ fitCanvasRequest: state.fitCanvasRequest + 1 })),
   dismissJob: (id) =>
@@ -183,6 +212,18 @@ export function receiveResources(resources: ModelResources): void {
 
 export function receiveError(message: string): void {
   toast.add({ type: 'error', title: 'Could not complete that action', description: message })
+}
+
+/** A canvas call that failed, told as `receiveError` tells any other: the editor's workspace's
+ * and the reader's. */
+export function receiveCanvasError(error: unknown): void {
+  receiveError(
+    error instanceof Error
+      ? error.message
+      : typeof error === 'string'
+        ? error
+        : 'The WebGPU canvas returned an unknown error.',
+  )
 }
 
 function canvasSnapshot(canvas: CanvasState) {

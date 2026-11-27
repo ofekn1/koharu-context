@@ -42,7 +42,7 @@ Compare the two. Go bubble by bubble in reading order: is every bubble and capti
 
 `read_chapter` gives hints before you look: blocks on one page with the same English, or with boxes that mostly overlap, usually letter on top of each other.
 
-The picture is at most 1024 px on its longest side. Small lettering may be too small to judge at that size. Don't guess: say in the summary which pages or bubbles were too small to check. `view_block` shows only the original art, so it can't show you the lettering closer.
+The whole page is shrunk to 1024 px on its longer side, so small lettering may be too small to judge. Don't guess: call `view_page` lettered again with a `region`, the bubble's `box` from `read_chapter` with some room around it (about half its size each way), to see it enlarged. A region shows a break, a stray hyphen or Japanese under the English up close. Do this for each bubble you can't read at page scale, and keep a region's picture to a few bubbles. With a region, a box's place on the picture is its page position minus the region's `x` and `y`, times `scale`. Say in the summary which bubbles you could only judge through a region, and which stayed too small even then. `view_block` shows only the original art, so it can't show the lettering.
 
 ## 3. Flag each problem
 
@@ -67,7 +67,7 @@ Write the user a summary:
 - a pattern, when most flags are the same kind, such as split words on text over the art rather than in bubbles: a shared cause is worth more to the user than the count;
 - Japanese left on signs, objects or sound effects, by page, that you didn't flag, including an SFX translated in one place but left in Japanese beside it;
 - the printed page numbers that cleanup erased, if any;
-- the pages or bubbles too small to judge at 1024 px;
+- the bubbles you judged only through a region, and those too small even in one;
 - problems you saw that belong to other checks (an empty bubble, overflow), by page label and block number;
 - the revision you ended at, for `changes_since` next time.
 

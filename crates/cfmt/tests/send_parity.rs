@@ -157,9 +157,14 @@ fn the_contract_reads_replies_as_the_prototype_does() {
             .map(|(key, value)| json!([key, value]))
             .collect::<Vec<_>>();
         assert_eq!(json!(pairs_json), case["pairs"], "{text:?}");
-        let (accepted, validation) = validate(&asked, parse, &pairs);
+        let (accepted, held, validation) = validate(&asked, parse, &pairs);
         assert_eq!(json!(accepted), case["accepted"], "{text:?}");
-        assert_eq!(json!(validation), case["validation"], "{text:?}");
+        // The prototype accepts English that still holds Japanese, where the fork asks for it
+        // again. No reply here has any, so the fork's own list is the one thing it adds.
+        assert!(held.is_empty(), "{text:?}");
+        let mut expected = case["validation"].clone();
+        expected["japanese"] = json!([]);
+        assert_eq!(json!(validation), expected, "{text:?}");
         let problems = describe_problems(&validation);
         assert_eq!(problems, case["problems"], "{text:?}");
         let pending = asked

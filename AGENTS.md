@@ -5,6 +5,7 @@ Document only durable, repository-specific constraints here. Do not record curre
 ## Change Policy
 
 - Never add backward compatibility. When an API, schema, configuration, or ownership boundary changes, update every in-repository consumer and remove the replaced form.
+- Files a released version saved on a user's disk are the exception, since other people use the app. Add to such a format as optional fields that older files load without, keeping its version. A change an older file can't load as it is takes a new version and ships with an in-app update the user starts: one step per version, kept apart from the code that reads the current version, tested on a file from the last release, keeping the old file as a backup. The app never rewrites a user's files without being asked.
 - Prefer a coherent ownership redesign over aliases, forwarding layers, compatibility parsers, or cosmetic renaming.
 - Keep responsibilities self-contained. Defaults and provider-specific behavior belong to the component that owns them rather than a central list of special cases.
 - Remove dead abstractions and one-use helpers when direct code is clearer.

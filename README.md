@@ -27,8 +27,8 @@ From a first launch to an exported chapter:
 2. **Find and read the text.** A new chapter has no text yet, so Review shows *0 of 0 reviewed*. Open the chapter and run *Process → Run Detection*, then *Run OCR*. Each model downloads the first time it's used.
 3. **Review.** In the *Chapter* tab, step through the lines in *Review*. Fix what OCR misread, and add names to *Characters & Terms* as they come up. *Settings → Features* has three extras, off at first: each line's crop from the page above its Japanese, the who's who tags (who says a line, who it's said to and who it's about, which Send then includes), and Review's filter in *Properties*.
 4. **Send.** Pick a model, check the estimate, and send the chapter. Each run is kept, with every call in full.
-5. **Write** the run onto the text blocks. *Ask again* re-sends only the lines you pick, with a note, and offers one or three versions.
-6. **Clean and letter.** *Process → Run Inpainting* removes the Japanese from the art. The English is lettered into each block; adjust fonts and boxes on the canvas, and fix any text the overflow check flags.
+5. **Write** the run onto the text blocks. If a few lines came out wrong, select them and open the *Ask* tab to talk them over with a model and pick a new version.
+6. **Clean and letter.** *Process → Run Inpainting* removes the Japanese from the art. The English is lettered into each block in the series' font for its kind of line; adjust fonts and boxes on the canvas, and fix any text the overflow check flags.
 7. **Export.** Back on the series home, export the chapter as a CBZ (with ComicInfo.xml) or a folder of pages.
 
 Every change goes in the chapter's history with who made it and why, and undo and redo survive a restart.
@@ -39,16 +39,22 @@ Every change goes in the chapter's history with who made it and why, and undo an
 
 - A **series home** as the start page: each series with its cover, its chapters and where each stands, export to CBZ or pages, and a backup of the whole series to one zip, with its restore.
 - **Characters & Terms**, the series' glossary, with a scan for names that aren't in it yet and CSV import and export.
+- **Series fonts:** in the series' *Fonts* tab, pick a font for each kind of line: dialogue, thoughts, narration, SFX, background and off-panel text. Every chapter letters in them. A chapter keeps its own copy, so changing the series' fonts never re-letters a finished chapter; in the chapter, *Apply* shows what would change first.
 - A **shared SFX glossary** for every series. A block's Japanese and English can be picked from it.
+- **The Gallery,** off until turned on in *Settings → Features*: search manga sites, start a series from one, and add its chapters as numbered chapters. See the [gallery guide](docs/gallery.md).
 
 **The chapter**
 
 - **The Chapter tab,** in place of Koharu's Agent tab, as three steps: *Review*, *Send* and *Write*.
-- **Send** on Claude Sonnet 5.5 through OpenRouter by default, or another OpenRouter model, a model on your own Gemini, OpenAI, Claude, Grok, DeepSeek or MiniMax key, or a model on your PC in LM Studio or Ollama. It shows an estimate and a cap before it sends, can be stopped mid-run, and keeps every run.
-- **Ask again** for the lines you pick, with a note, in one or three versions.
+- **Send** on Claude Sonnet 5.5 through OpenRouter by default, or another OpenRouter model, a model on your own Gemini, OpenAI, Claude, Grok, DeepSeek or MiniMax key, or a model on your PC in LM Studio or Ollama. It shows an estimate and a cap before it sends, can be stopped mid-run, and keeps every run. A line that comes back with Japanese still in its English is asked for again.
+- **Ask,** a chat about the lines you pick: ask what a line plays on or whether the tone is right, or ask for new versions, and use the one you like. With a model that reads images, it can also see the page itself.
 - **Tags** on every text block: the line's type, whether to translate it, and, once *Who's who tags* is on in *Settings → Features*, who says it, who it's said to and who it's about.
 - **Text tools** in the File menu: find and replace across the chapter, and a script's export and import.
-- **Lettering checks:** a chapter's font in one step, an overflow check, and pages dragged into a new order safely.
+- **Lettering checks:** an overflow check, and pages dragged into a new order safely.
+- **Cleanup that finishes the job:** *Run Inpainting* cleans whatever text is left on a page you've partly cleaned by hand with *Remove*, instead of skipping the page.
+- **Page Up and Page Down** turn the page in the editor. Change them in *Settings → Shortcuts*.
+- **Unload frees the GPU:** *Unload* beside *Run* gives the memory back, so a model in LM Studio or another app can use it.
+- **Read mode,** Koharu's reader: *Read* in the title bar shows the chapter's pages alone, as two-page spreads in a wide window, turning right to left. See the [reader guide](docs/reader.md).
 
 **History**
 
@@ -61,7 +67,7 @@ Every change goes in the chapter's history with who made it and why, and undo an
 
 **For agents (optional)**
 
-- **An MCP server,** off until turned on in Settings, *MCP server*. An agent on the same PC, such as Claude Code or a model in LM Studio, can read a series' glossary, open and read a chapter, look at a page, tag lines, check the OCR with a second engine, flag lines for you, and read the chapter's history. Its changes are its own undo steps, each with its reason in the history.
+- **An MCP server,** off until turned on in Settings, *MCP server*. An agent on the same PC, such as Claude Code or a model in LM Studio, can read a series' glossary, open and read a chapter, look at a page or a part of it enlarged, tag lines, check the OCR with a second engine, flag lines for you, read the chapter's history, and unload the models to free the GPU. Its changes are its own undo steps, each with its reason in the history.
 - **Three example Claude Code skills** that use it, in [`.claude/skills`](.claude/skills): `check-ocr`, `check-translation` and `check-lettering`.
 
 **Privacy**
@@ -103,7 +109,7 @@ Open **Settings → Providers** and either:
 - put in an **API key**: OpenRouter for the default model, or a Gemini, OpenAI, Claude, Grok, DeepSeek or MiniMax key under its own name; or
 - run **LM Studio's** server or **Ollama** on your PC and check its address there (`localhost` by default).
 
-Send's model picker lists what each one offers. Keys are kept in Windows Credential Manager, never in a file: see [Network and keys](#network-and-keys).
+Send's model picker lists what each one offers, and its *Set as default* makes the model it shows, at its effort, the one Send and Ask start on. Keys are kept in Windows Credential Manager, never in a file: see [Network and keys](#network-and-keys).
 
 ### Where it keeps your data
 
@@ -159,7 +165,7 @@ It's written to `target\release\bundle\nsis\`. Releases on this repo are built b
 
 ### Every outbound call
 
-Nothing connects at launch. Each of these happens on first use:
+Nothing connects at launch, apart from the Gallery's site when it's on (below). Each of these happens on first use:
 
 | What | Where it goes | When |
 |---|---|---|
@@ -170,6 +176,7 @@ Nothing connects at launch. Each of these happens on first use:
 | Send on another key | `generativelanguage.googleapis.com`, `api.openai.com`, `api.anthropic.com`, `api.x.ai`, `api.deepseek.com`, `api.minimax.io` | That provider's model list when the picker opens, only with its key set; the Send itself |
 | Koharu's own translators | the above, plus DeepL, Google Cloud Translation and Caiyun | Only if you pick one as Koharu's translator, with its key |
 | A model server on your PC | LM Studio or Ollama, at the address in Settings (`localhost` by default) | The model list when the picker opens; loads, unloads and Sends |
+| The Gallery | the manga sites in the [gallery guide](docs/gallery.md) | Only with the Gallery on: the Gallery page's searches, lists and covers; a linked series' home, which asks its site for new chapters when it opens, at launch too if it's the series showing; the chapters you add; and a sign-in you start |
 
 On OpenRouter, Send asks only for providers that don't keep prompts for training. A Send on another provider's key follows that provider's own policy.
 
@@ -178,7 +185,7 @@ On OpenRouter, Send asks only for providers that don't keep prompts for training
 - **No analytics.** Koharu's usage analytics are compiled in but switched off.
 - **No update checks.** Koharu's updater is removed.
 - **No crash reports.** Sentry is only built in when a build sets `SENTRY_DSN`, and releases don't.
-- **No calls to Google from the browser engine,** except one. Chromium's component updates, Safe Browsing and background networking are off, and it resolves only `localhost`, apart from `*.gvt1.com`, where it gets spell-check dictionaries. The window itself loads nothing from the internet.
+- **No calls to Google from the browser engine,** except one. Chromium's component updates, Safe Browsing and background networking are off, and it resolves only `localhost`, apart from `*.gvt1.com`, where it gets spell-check dictionaries. With the Gallery on, it resolves every host, so a site's sign-in window can load the site's pages. The main window itself loads nothing from the internet.
 - **Fonts** are your system's and the bundled ones; none are downloaded.
 
 ### The MCP server

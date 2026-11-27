@@ -1,7 +1,7 @@
 'use client'
 
 import { openUrl } from '@tauri-apps/plugin-opener'
-import { FilePlus2, FolderOpen, LoaderCircle, Settings } from 'lucide-react'
+import { BookOpen, FilePlus2, FolderOpen, LoaderCircle, PenLine, Settings } from 'lucide-react'
 import Image from 'next/image'
 import { useState, type ComponentProps } from 'react'
 import { useTranslation } from 'react-i18next'
@@ -42,6 +42,7 @@ import {
   MenubarSubTrigger,
   MenubarTrigger as UiMenubarTrigger,
 } from '@koharu/ui/components/menubar'
+import { ToggleGroup, ToggleGroupItem } from '@koharu/ui/components/toggle-group'
 import { cn } from '@koharu/ui/lib/utils'
 
 export function TitleBar() {
@@ -60,6 +61,9 @@ export function TitleBar() {
   const selectLayers = useKoharuStore((state) => state.selectLayers)
   const setSettingsOpen = useKoharuStore((state) => state.setSettingsOpen)
   const requestCanvasFit = useKoharuStore((state) => state.requestCanvasFit)
+  const settingsOpen = useKoharuStore((state) => state.settingsOpen)
+  const reading = useKoharuStore((state) => state.reading)
+  const setReading = useKoharuStore((state) => state.setReading)
   const { importPages, importing } = useImportPages()
   const { run: exportProject, busy: exporting } = useCommand(
     ['export-project'],
@@ -106,7 +110,7 @@ export function TitleBar() {
             <MenubarContent>
               <MenubarSub>
                 <MenubarSubTrigger
-                  disabled={!project || importing}
+                  disabled={!project || importing || reading}
                   aria-busy={importing}
                   className='min-h-8 gap-1.5 px-2 py-1 text-xs'
                 >
@@ -148,7 +152,10 @@ export function TitleBar() {
               <MenubarItem disabled={!project || pages.length === 0} onClick={exportScript}>
                 Export script…
               </MenubarItem>
-              <MenubarItem disabled={!project || pages.length === 0} onClick={importScript}>
+              <MenubarItem
+                disabled={!project || pages.length === 0 || reading}
+                onClick={importScript}
+              >
                 Import script…
               </MenubarItem>
               <MenubarSeparator />
@@ -164,7 +171,9 @@ export function TitleBar() {
           </MenubarMenu>
 
           <MenubarMenu>
-            <MenubarTrigger>{t('menu.edit')}</MenubarTrigger>
+            {/* Fork: nothing can be edited while reading, so the Edit and Process menus, and
+                File's imports, wait for Edit. Upstream leaves them open in its reader. */}
+            <MenubarTrigger disabled={reading}>{t('menu.edit')}</MenubarTrigger>
             <MenubarContent>
               <MenubarItem
                 disabled={!project?.can_undo}
@@ -221,7 +230,7 @@ export function TitleBar() {
           </MenubarMenu>
 
           <MenubarMenu>
-            <MenubarTrigger>{t('menu.process')}</MenubarTrigger>
+            <MenubarTrigger disabled={reading}>{t('menu.process')}</MenubarTrigger>
             <MenubarContent>
               <MenubarItem
                 disabled={!project || pages.length === 0}
@@ -264,7 +273,7 @@ export function TitleBar() {
           <MenubarMenu>
             <MenubarTrigger>{t('menu.view')}</MenubarTrigger>
             <MenubarContent>
-              <MenubarItem disabled={!page} onClick={requestCanvasFit}>
+              <MenubarItem disabled={!page || reading} onClick={requestCanvasFit}>
                 {t('menu.fit')}
               </MenubarItem>
             </MenubarContent>
@@ -308,6 +317,31 @@ export function TitleBar() {
           )}
         </div>
 
+        {/* From upstream koharu-rs/koharu@1cc47386: Read or Edit the open chapter. */}
+        {project && !settingsOpen && (
+          <ToggleGroup
+            value={[reading ? 'read' : 'edit']}
+            onValueChange={([next]) => next && setReading(next === 'read')}
+            aria-label={t('reader.mode')}
+            className='relative z-10 mr-2 shrink-0 rounded-md border border-input bg-background p-0.5'
+          >
+            {(
+              [
+                ['read', BookOpen, t('reader.read')],
+                ['edit', PenLine, t('reader.edit')],
+              ] as const
+            ).map(([value, Icon, label]) => (
+              <ToggleGroupItem
+                key={value}
+                value={value}
+                className='h-6 gap-1 px-2 text-[10px] text-muted-foreground aria-pressed:bg-primary aria-pressed:text-primary-foreground hover:aria-pressed:bg-primary/90'
+              >
+                <Icon className='size-3' />
+                {label}
+              </ToggleGroupItem>
+            ))}
+          </ToggleGroup>
+        )}
         {!macOS && <WindowControls />}
       </header>
       <AboutDialog open={aboutOpen} onOpenChange={setAboutOpen} />
@@ -321,7 +355,7 @@ function MenubarTrigger({ className, ...props }: ComponentProps<typeof UiMenubar
   return (
     <UiMenubarTrigger
       className={cn(
-        'h-6 px-1.5 text-[11px] text-muted-foreground transition-colors hover:bg-primary/10 hover:text-muted-foreground aria-expanded:bg-primary/10 aria-expanded:text-muted-foreground',
+        'h-6 px-1.5 text-[11px] text-muted-foreground transition-colors hover:bg-primary/10 hover:text-muted-foreground disabled:pointer-events-none disabled:opacity-40 aria-expanded:bg-primary/10 aria-expanded:text-muted-foreground data-disabled:pointer-events-none data-disabled:opacity-40',
         className,
       )}
       {...props}

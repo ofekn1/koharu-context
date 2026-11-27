@@ -25,8 +25,9 @@ import { type MouseEvent, useEffect, useId, useMemo, useRef, useState } from 're
 import { useTranslation } from 'react-i18next'
 
 import { BlockCrop } from '@/components/chapter/BlockCrop'
-// Fork: stage 2's tags, dragging layers and the chapter's font, ours (components/chapter).
-import { ChapterFont } from '@/components/chapter/ChapterFont'
+// Fork: stage 2's tags, dragging layers and the chapter's fonts, ours (components/chapter).
+import { ChapterFonts } from '@/components/chapter/ChapterFonts'
+import { fontFor, fontTag, tagLabel, useChapterFonts } from '@/components/chapter/fonts'
 import { DropLine, useLayerDrag } from '@/components/chapter/LayerDrag'
 import { LayerTags } from '@/components/chapter/LayerTags'
 import { SelectedTags, TagFields } from '@/components/chapter/TagFields'
@@ -50,6 +51,7 @@ import {
   type FontFamily,
   type FontStyle,
   type Layer,
+  type TagFont,
   type TextAlignment,
   type Typography,
   type WritingMode,
@@ -144,6 +146,12 @@ function TypeInspector() {
   const selected =
     page?.layers.filter(isTextLayer).filter((layer) => expandedSelection.includes(layer.id)) ?? []
   const current = selected[0]
+  // Fork: in a chapter with fonts per tag, a block with no font of its own letters in its tag's.
+  const chapterFonts = useChapterFonts().data?.chapter
+  const tagFontOf = (layer: EntityId | undefined): TagFont | null => {
+    const block = chapterFonts?.blocks.find((entry) => entry.layer === layer)
+    return chapterFonts?.copy && block ? fontFor(chapterFonts.copy, block.block_type) : null
+  }
   const [draft, setDraft] = useState<{
     layer: EntityId
     typography: Typography
@@ -152,11 +160,11 @@ function TypeInspector() {
 
   useEffect(() => setDraft(null), [current?.id])
 
-  const apply = (update: (value: Typography) => Typography) => {
+  const apply = (update: (value: Typography, layer: EntityId) => Typography) => {
     if (!selected.length) return
     const updates = selected.map((layer) => ({
       layer: layer.id,
-      typography: update(layer.typography ?? defaultTypography),
+      typography: update(layer.typography ?? defaultTypography, layer.id),
     }))
     const optimistic = current && updates.find(({ layer }) => layer === current.id)
     if (optimistic) setDraft(optimistic)
@@ -183,12 +191,29 @@ function TypeInspector() {
       : [...available, defaultFont]
   }, [availableFonts])
   const size = Math.round((typography.size ?? 24) * 100) / 100
-  const weight = typography.font_weight ?? 400
-  const selectedFamily = findFontFamily(families, typography.preferred_font ?? defaultFont.name)
+  const currentBlock = chapterFonts?.blocks.find((entry) => entry.layer === current?.id)
+  const tagFont = tagFontOf(current?.id)
+  const fromTag = tagFont !== null && !typography.preferred_font
+  const ownOverTag = tagFont !== null && Boolean(typography.preferred_font)
+  const tagName = currentBlock ? tagLabel(fontTag(currentBlock.block_type)) : ''
+  const weight = (fromTag ? tagFont?.weight : typography.font_weight) ?? 400
+  const fontName = (fromTag ? tagFont?.font : typography.preferred_font) ?? defaultFont.name
+  const selectedFamily = findFontFamily(families, fontName)
   const styles = usableFontStyles(selectedFamily)
-  const style = styles.includes(typography.font_style ?? 'normal')
-    ? (typography.font_style ?? 'normal')
-    : (styles[0] ?? 'normal')
+  const pickedStyle = (fromTag ? tagFont?.style : typography.font_style) ?? 'normal'
+  const style = styles.includes(pickedStyle) ? pickedStyle : (styles[0] ?? 'normal')
+  // A weight or style picked on a block lettering in its tag's font gives it that font as its own.
+  const withTagFont = (layer: EntityId, value: Typography): Typography => {
+    const font = value.preferred_font ? null : tagFontOf(layer)
+    return font
+      ? {
+          ...value,
+          preferred_font: font.font,
+          font_weight: font.weight ?? null,
+          font_style: font.style ?? null,
+        }
+      : value
+  }
   const weights = usableFontWeights(selectedFamily, style)
   const strokeWidth = typography.stroke_width ?? 0
   const strokeColor = typography.stroke_color ?? defaultTypography.stroke_color!
@@ -199,255 +224,294 @@ function TypeInspector() {
   const effectiveAlignment =
     typography.alignment ?? (writingMode === 'Vertical' ? 'Start' : 'Center')
 
-  // Fork: with no block selected, the chapter's font in one step in place of disabled fields.
-  if (disabled) return <ChapterFont families={families} fallback={defaultFont.name} />
+  // Fork: with no block selected, the chapter's fonts per tag in place of disabled fields.
+  if (disabled) return <ChapterFonts />
 
+  // Fork: scrolls, since a tag's font note can take the fields past the section's height.
   return (
-    <div className='min-w-0 p-2' data-testid='type-inspector' aria-disabled={disabled}>
-      <div className='grid min-w-0 gap-1.5'>
-        <div className='grid min-w-0 grid-cols-[minmax(0,1fr)_2.5rem] gap-1.5'>
-          <InspectorField label={t('inspector.font')}>
-            <FontPicker
-              value={typography.preferred_font ?? defaultFont.name}
-              families={families}
-              disabled={disabled}
-              size='sm'
-              onChange={(preferred_font) => {
-                const family = findFontFamily(families, preferred_font)
-                const nextStyles = usableFontStyles(family)
-                const fontStyle = nextStyles.includes(style) ? style : (nextStyles[0] ?? 'normal')
-                const nextWeights = usableFontWeights(family, fontStyle)
-                const fontWeight = nearestFontWeight(nextWeights, weight)
-                apply((value) => ({
-                  ...value,
-                  preferred_font,
-                  font_weight: fontWeight,
-                  font_style: fontStyle,
-                }))
-              }}
-            />
-          </InspectorField>
-          <InspectorField label={t('inspector.color')}>
-            <ColorWell
-              label={t('inspector.textColor')}
-              size='sm'
-              disabled={disabled}
-              value={rgbaToHex(typography.color ?? defaultTypography.color!)}
-              onChange={(color) => apply((value) => ({ ...value, color: hexToRgba(color) }))}
-            />
-          </InspectorField>
-        </div>
-
-        <div className='grid min-w-0 grid-cols-[minmax(0,1fr)_4.25rem_4.75rem] gap-1.5'>
-          <InspectorField label={t('inspector.size')}>
-            <FontSizeField
-              disabled={disabled}
-              value={size}
-              autoFit={typography.auto_fit}
-              onChange={(next) => apply((value) => ({ ...value, size: next, auto_fit: false }))}
-              onAutoFit={() =>
-                apply((value) => ({
-                  ...value,
-                  size: value.size ?? size,
-                  auto_fit: true,
-                }))
-              }
-            />
-          </InspectorField>
-          <InspectorField label={t('inspector.weight')}>
-            <Select
-              disabled={disabled}
-              value={String(weight)}
-              onValueChange={(font_weight) =>
-                apply((value) => ({
-                  ...value,
-                  font_weight: Number(font_weight),
-                }))
-              }
+    <ScrollArea className='h-full'>
+      <div className='min-w-0 p-2' data-testid='type-inspector' aria-disabled={disabled}>
+        <div className='grid min-w-0 gap-1.5'>
+          <div className='grid min-w-0 grid-cols-[minmax(0,1fr)_2.5rem] gap-1.5'>
+            <InspectorField
+              label={ownOverTag ? `${t('inspector.font')} · its own` : t('inspector.font')}
             >
-              <SelectTrigger
+              <FontPicker
+                value={fontName}
+                families={families}
+                disabled={disabled}
                 size='sm'
-                aria-label={t('inspector.fontWeight')}
-                className='w-full min-w-0'
-              >
-                <SelectValue />
-              </SelectTrigger>
-              <SelectContent>
-                {weights.map((value) => (
-                  <SelectItem key={value} value={String(value)}>
-                    {value}
-                  </SelectItem>
-                ))}
-              </SelectContent>
-            </Select>
-          </InspectorField>
-          <InspectorField label={t('inspector.style')}>
-            <Select
-              disabled={disabled}
-              value={style}
-              onValueChange={(font_style) => {
-                const nextStyle = font_style as FontStyle
-                const nextWeights = usableFontWeights(selectedFamily, nextStyle)
-                apply((value) => ({
-                  ...value,
-                  font_style: nextStyle,
-                  font_weight: nearestFontWeight(nextWeights, weight),
-                }))
-              }}
-            >
-              <SelectTrigger
+                onChange={(preferred_font) => {
+                  const family = findFontFamily(families, preferred_font)
+                  const nextStyles = usableFontStyles(family)
+                  const fontStyle = nextStyles.includes(style) ? style : (nextStyles[0] ?? 'normal')
+                  const nextWeights = usableFontWeights(family, fontStyle)
+                  const fontWeight = nearestFontWeight(nextWeights, weight)
+                  apply((value) => ({
+                    ...value,
+                    preferred_font,
+                    font_weight: fontWeight,
+                    font_style: fontStyle,
+                  }))
+                }}
+              />
+            </InspectorField>
+            <InspectorField label={t('inspector.color')}>
+              <ColorWell
+                label={t('inspector.textColor')}
                 size='sm'
-                aria-label={t('inspector.fontStyle')}
-                className='w-full min-w-0'
-              >
-                <SelectValue>{t(`inspector.fontStyles.${style}`)}</SelectValue>
-              </SelectTrigger>
-              <SelectContent align='end'>
-                {styles.map((value) => (
-                  <SelectItem key={value} value={value}>
-                    {t(`inspector.fontStyles.${value}`)}
-                  </SelectItem>
-                ))}
-              </SelectContent>
-            </Select>
-          </InspectorField>
-        </div>
+                disabled={disabled}
+                value={rgbaToHex(typography.color ?? defaultTypography.color!)}
+                onChange={(color) => apply((value) => ({ ...value, color: hexToRgba(color) }))}
+              />
+            </InspectorField>
+          </div>
 
-        <div className='grid min-w-0 grid-cols-[minmax(0,1fr)_minmax(6.5rem,1fr)] gap-1.5'>
-          <InspectorField label={t('inspector.alignment')}>
-            <div className='grid h-6 grid-cols-3 rounded-md border border-input bg-background p-px'>
-              {(
-                [
-                  [
-                    'Start',
-                    AlignLeft,
-                    writingMode === 'Vertical' ? t('inspector.alignTop') : t('inspector.alignLeft'),
-                  ],
-                  [
-                    'Center',
-                    AlignCenter,
-                    writingMode === 'Vertical'
-                      ? t('inspector.alignMiddle')
-                      : t('inspector.alignCenter'),
-                  ],
-                  [
-                    'End',
-                    AlignRight,
-                    writingMode === 'Vertical'
-                      ? t('inspector.alignBottom')
-                      : t('inspector.alignRight'),
-                  ],
-                ] as const
-              ).map(([alignment, Icon, label]) => (
-                <button
-                  key={alignment}
-                  type='button'
-                  aria-label={label}
-                  aria-pressed={effectiveAlignment === alignment}
-                  disabled={disabled}
-                  data-active={effectiveAlignment === alignment}
-                  className='grid place-items-center rounded-[4px] text-muted-foreground hover:text-foreground disabled:cursor-not-allowed disabled:opacity-40 data-[active=true]:bg-primary data-[active=true]:text-primary-foreground data-[active=true]:hover:bg-primary/90'
-                  onClick={() =>
-                    apply((value) => ({
-                      ...value,
-                      alignment: alignment as TextAlignment,
-                    }))
-                  }
+          <div className='grid min-w-0 grid-cols-[minmax(0,1fr)_4.25rem_4.75rem] gap-1.5'>
+            <InspectorField label={t('inspector.size')}>
+              <FontSizeField
+                disabled={disabled}
+                value={size}
+                autoFit={typography.auto_fit}
+                onChange={(next) => apply((value) => ({ ...value, size: next, auto_fit: false }))}
+                onAutoFit={() =>
+                  apply((value) => ({
+                    ...value,
+                    size: value.size ?? size,
+                    auto_fit: true,
+                  }))
+                }
+              />
+            </InspectorField>
+            <InspectorField label={t('inspector.weight')}>
+              <Select
+                disabled={disabled}
+                value={String(weight)}
+                onValueChange={(font_weight) =>
+                  apply((value, layer) => ({
+                    ...withTagFont(layer, value),
+                    font_weight: Number(font_weight),
+                  }))
+                }
+              >
+                <SelectTrigger
+                  size='sm'
+                  aria-label={t('inspector.fontWeight')}
+                  className='w-full min-w-0'
                 >
-                  <Icon className='size-3' />
-                </button>
-              ))}
-            </div>
-          </InspectorField>
-          <InspectorField label={t('inspector.direction')}>
-            <Select
-              disabled={disabled}
-              value={writingModeChoice}
-              onValueChange={(writing_mode) =>
-                apply((value) => ({
-                  ...value,
-                  writing_mode: writing_mode === 'Auto' ? null : (writing_mode as WritingMode),
-                }))
-              }
-            >
-              <SelectTrigger size='sm' aria-label={t('inspector.textDirection')} className='w-full'>
-                <SelectValue />
-              </SelectTrigger>
-              <SelectContent>
-                <SelectItem value='Auto'>{t('inspector.auto')}</SelectItem>
-                <SelectItem value='Horizontal'>{t('inspector.horizontal')}</SelectItem>
-                <SelectItem value='Vertical'>{t('inspector.vertical')}</SelectItem>
-              </SelectContent>
-            </Select>
-          </InspectorField>
-        </div>
+                  <SelectValue />
+                </SelectTrigger>
+                <SelectContent>
+                  {weights.map((value) => (
+                    <SelectItem key={value} value={String(value)}>
+                      {value}
+                    </SelectItem>
+                  ))}
+                </SelectContent>
+              </Select>
+            </InspectorField>
+            <InspectorField label={t('inspector.style')}>
+              <Select
+                disabled={disabled}
+                value={style}
+                onValueChange={(font_style) => {
+                  const nextStyle = font_style as FontStyle
+                  const nextWeights = usableFontWeights(selectedFamily, nextStyle)
+                  apply((value, layer) => ({
+                    ...withTagFont(layer, value),
+                    font_style: nextStyle,
+                    font_weight: nearestFontWeight(nextWeights, weight),
+                  }))
+                }}
+              >
+                <SelectTrigger
+                  size='sm'
+                  aria-label={t('inspector.fontStyle')}
+                  className='w-full min-w-0'
+                >
+                  <SelectValue>{t(`inspector.fontStyles.${style}`)}</SelectValue>
+                </SelectTrigger>
+                <SelectContent align='end'>
+                  {styles.map((value) => (
+                    <SelectItem key={value} value={value}>
+                      {t(`inspector.fontStyles.${value}`)}
+                    </SelectItem>
+                  ))}
+                </SelectContent>
+              </Select>
+            </InspectorField>
+          </div>
 
-        <div className='grid min-w-0 grid-cols-[2.75rem_minmax(5.5rem,1fr)] items-end gap-1.5'>
-          <InspectorField label={t('inspector.border')}>
-            <ColorWell
-              label={t('inspector.borderColor')}
-              size='sm'
-              disabled={disabled}
-              allowTransparent
-              value={strokeEnabled ? rgbaToHex(strokeColor) : null}
-              onChange={(stroke_color) => {
-                apply((value) => {
-                  const width = value.stroke_width ?? 0
-                  if (stroke_color !== null) {
+          {fromTag && (
+            <p className='text-[9px] leading-3.5 text-muted-foreground' data-testid='tag-font-note'>
+              {tagName}&apos;s font, weight and style, from the series. Pick another to give this
+              block a font of its own.
+            </p>
+          )}
+          {ownOverTag && tagFont && (
+            <p className='text-[9px] leading-3.5 text-muted-foreground' data-testid='own-font-note'>
+              Its own font, over {tagName}&apos;s {tagFont.font}.{' '}
+              <button
+                type='button'
+                className='text-primary hover:underline'
+                onClick={() =>
+                  apply((value) => ({
+                    ...value,
+                    preferred_font: null,
+                    font_weight: null,
+                    font_style: null,
+                  }))
+                }
+              >
+                Use {tagName}&apos;s
+              </button>
+            </p>
+          )}
+
+          <div className='grid min-w-0 grid-cols-[minmax(0,1fr)_minmax(6.5rem,1fr)] gap-1.5'>
+            <InspectorField label={t('inspector.alignment')}>
+              <div className='grid h-6 grid-cols-3 rounded-md border border-input bg-background p-px'>
+                {(
+                  [
+                    [
+                      'Start',
+                      AlignLeft,
+                      writingMode === 'Vertical'
+                        ? t('inspector.alignTop')
+                        : t('inspector.alignLeft'),
+                    ],
+                    [
+                      'Center',
+                      AlignCenter,
+                      writingMode === 'Vertical'
+                        ? t('inspector.alignMiddle')
+                        : t('inspector.alignCenter'),
+                    ],
+                    [
+                      'End',
+                      AlignRight,
+                      writingMode === 'Vertical'
+                        ? t('inspector.alignBottom')
+                        : t('inspector.alignRight'),
+                    ],
+                  ] as const
+                ).map(([alignment, Icon, label]) => (
+                  <button
+                    key={alignment}
+                    type='button'
+                    aria-label={label}
+                    aria-pressed={effectiveAlignment === alignment}
+                    disabled={disabled}
+                    data-active={effectiveAlignment === alignment}
+                    className='grid place-items-center rounded-[4px] text-muted-foreground hover:text-foreground disabled:cursor-not-allowed disabled:opacity-40 data-[active=true]:bg-primary data-[active=true]:text-primary-foreground data-[active=true]:hover:bg-primary/90'
+                    onClick={() =>
+                      apply((value) => ({
+                        ...value,
+                        alignment: alignment as TextAlignment,
+                      }))
+                    }
+                  >
+                    <Icon className='size-3' />
+                  </button>
+                ))}
+              </div>
+            </InspectorField>
+            <InspectorField label={t('inspector.direction')}>
+              <Select
+                disabled={disabled}
+                value={writingModeChoice}
+                onValueChange={(writing_mode) =>
+                  apply((value) => ({
+                    ...value,
+                    writing_mode: writing_mode === 'Auto' ? null : (writing_mode as WritingMode),
+                  }))
+                }
+              >
+                <SelectTrigger
+                  size='sm'
+                  aria-label={t('inspector.textDirection')}
+                  className='w-full'
+                >
+                  <SelectValue />
+                </SelectTrigger>
+                <SelectContent>
+                  <SelectItem value='Auto'>{t('inspector.auto')}</SelectItem>
+                  <SelectItem value='Horizontal'>{t('inspector.horizontal')}</SelectItem>
+                  <SelectItem value='Vertical'>{t('inspector.vertical')}</SelectItem>
+                </SelectContent>
+              </Select>
+            </InspectorField>
+          </div>
+
+          <div className='grid min-w-0 grid-cols-[2.75rem_minmax(5.5rem,1fr)] items-end gap-1.5'>
+            <InspectorField label={t('inspector.border')}>
+              <ColorWell
+                label={t('inspector.borderColor')}
+                size='sm'
+                disabled={disabled}
+                allowTransparent
+                value={strokeEnabled ? rgbaToHex(strokeColor) : null}
+                onChange={(stroke_color) => {
+                  apply((value) => {
+                    const width = value.stroke_width ?? 0
+                    if (stroke_color !== null) {
+                      return {
+                        ...value,
+                        stroke_color: hexToRgba(stroke_color),
+                        stroke_width: width > 0 ? width : 1.5,
+                      }
+                    }
+                    const [red, green, blue] = value.stroke_color ?? defaultTypography.stroke_color!
                     return {
                       ...value,
-                      stroke_color: hexToRgba(stroke_color),
+                      stroke_color: [red, green, blue, 0],
                       stroke_width: width > 0 ? width : 1.5,
                     }
+                  })
+                }}
+              />
+            </InspectorField>
+            <InspectorField label={t('inspector.width')}>
+              <NumberField
+                id={borderWidthId}
+                name='border-width'
+                className='min-w-0'
+                disabled={disabled}
+                value={displayedStrokeWidth}
+                min={0.5}
+                max={32}
+                step={0.5}
+                onValueChange={(next) => {
+                  if (next !== null && next >= 0.5 && next <= 32) {
+                    apply((value) => ({ ...value, stroke_width: next }))
                   }
-                  const [red, green, blue] = value.stroke_color ?? defaultTypography.stroke_color!
-                  return {
-                    ...value,
-                    stroke_color: [red, green, blue, 0],
-                    stroke_width: width > 0 ? width : 1.5,
-                  }
-                })
-              }}
-            />
-          </InspectorField>
-          <InspectorField label={t('inspector.width')}>
-            <NumberField
-              id={borderWidthId}
-              name='border-width'
-              className='min-w-0'
-              disabled={disabled}
-              value={displayedStrokeWidth}
-              min={0.5}
-              max={32}
-              step={0.5}
-              onValueChange={(next) => {
-                if (next !== null && next >= 0.5 && next <= 32) {
-                  apply((value) => ({ ...value, stroke_width: next }))
-                }
-              }}
-            >
-              <NumberFieldGroup>
-                <NumberFieldDecrement aria-label={t('inspector.decreaseBorderWidth')}>
-                  <Minus />
-                </NumberFieldDecrement>
-                <NumberFieldInput aria-label={t('inspector.borderWidth')} />
-                <NumberFieldIncrement aria-label={t('inspector.increaseBorderWidth')}>
-                  <Plus />
-                </NumberFieldIncrement>
-              </NumberFieldGroup>
-            </NumberField>
-          </InspectorField>
+                }}
+              >
+                <NumberFieldGroup>
+                  <NumberFieldDecrement aria-label={t('inspector.decreaseBorderWidth')}>
+                    <Minus />
+                  </NumberFieldDecrement>
+                  <NumberFieldInput aria-label={t('inspector.borderWidth')} />
+                  <NumberFieldIncrement aria-label={t('inspector.increaseBorderWidth')}>
+                    <Plus />
+                  </NumberFieldIncrement>
+                </NumberFieldGroup>
+              </NumberField>
+            </InspectorField>
+          </div>
         </div>
       </div>
-    </div>
+    </ScrollArea>
   )
 }
 
-function findFontFamily(families: FontFamily[], name: string): FontFamily | undefined {
+// Fork: shared with the series' Fonts tab.
+export function findFontFamily(families: FontFamily[], name: string): FontFamily | undefined {
   return families.find((family) => normalizeFontName(family.name) === normalizeFontName(name))
 }
 
-function usableFontStyles(family: FontFamily | undefined): FontStyle[] {
+// Fork: shared with the series' Fonts tab.
+export function usableFontStyles(family: FontFamily | undefined): FontStyle[] {
   if (!family) return ['normal']
   const styles = new Set(family.faces.map((font) => font.style))
   const available = (['normal', 'italic', 'oblique'] satisfies FontStyle[]).filter((style) =>
@@ -456,7 +520,8 @@ function usableFontStyles(family: FontFamily | undefined): FontStyle[] {
   return available.length ? available : ['normal']
 }
 
-function usableFontWeights(family: FontFamily | undefined, style: FontStyle): number[] {
+// Fork: shared with the series' Fonts tab.
+export function usableFontWeights(family: FontFamily | undefined, style: FontStyle): number[] {
   if (!family) return [400]
   const styled = family.faces.filter((font) => font.style === style)
   const faces = styled.length ? styled : family.faces
@@ -474,7 +539,8 @@ function usableFontWeights(family: FontFamily | undefined, style: FontStyle): nu
   return [...weights].sort((left, right) => left - right)
 }
 
-function nearestFontWeight(weights: number[], target: number): number {
+// Fork: shared with the series' Fonts tab.
+export function nearestFontWeight(weights: number[], target: number): number {
   return weights.reduce((nearest, weight) =>
     Math.abs(weight - target) < Math.abs(nearest - target) ? weight : nearest,
   )

@@ -46,11 +46,102 @@ pub fn estimate_tokens(text: &str) -> u64 {
     (cjk as f64 * 1.2 + (all - cjk) as f64 / 3.5) as u64 + 1
 }
 
+/// A rough count for a page's image at [`crate::contract::PAGE_IMAGE_SIDE`], erring high, as the
+/// text's does. Each provider counts its own way: Anthropic about 1,550 for a page that tall (its
+/// width times height over 750, once it scales it to 1.15 megapixels), OpenAI's high detail about
+/// 1,100 in tiles and Gemini about as many.
+pub const PAGE_IMAGE_TOKENS: u64 = 1_600;
+
 pub fn estimate_message_tokens(messages: &[Message]) -> u64 {
     messages
         .iter()
-        .map(|message| estimate_tokens(&message.content) + 4)
+        .map(|message| {
+            estimate_tokens(&message.content) + 4 + PAGE_IMAGE_TOKENS * message.images.len() as u64
+        })
         .sum()
+}
+
+/// How a client's API takes a message with images. One with none goes as `{role, content}`, as it
+/// always has.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Wire {
+    /// OpenAI-style chat completions: OpenRouter's, the servers on this PC and most hosted APIs.
+    Chat,
+    /// Anthropic's Messages API.
+    Messages,
+    /// xAI's Responses API.
+    Responses,
+}
+
+impl Wire {
+    /// `messages` as the API takes them: the text first, then each image, as upstream's providers
+    /// attach a page.
+    fn messages<'a>(self, messages: impl IntoIterator<Item = &'a Message>) -> Value {
+        messages
+            .into_iter()
+            .map(|message| {
+                if message.images.is_empty() {
+                    return json!({"role": message.role, "content": message.content});
+                }
+                let (text, images) = match self {
+                    Wire::Chat => (
+                        json!({"type": "text", "text": message.content}),
+                        message
+                            .images
+                            .iter()
+                            .map(|image| {
+                                json!({"type": "image_url", "image_url": {"url": image.data_url()}})
+                            })
+                            .collect::<Vec<_>>(),
+                    ),
+                    Wire::Messages => (
+                        json!({"type": "text", "text": message.content}),
+                        message
+                            .images
+                            .iter()
+                            .map(|image| {
+                                json!({"type": "image", "source": {
+                                    "type": "base64", "media_type": "image/jpeg", "data": image.base64,
+                                }})
+                            })
+                            .collect(),
+                    ),
+                    Wire::Responses => (
+                        json!({"type": "input_text", "text": message.content}),
+                        message
+                            .images
+                            .iter()
+                            .map(|image| json!({"type": "input_image", "image_url": image.data_url()}))
+                            .collect(),
+                    ),
+                };
+                let parts = std::iter::once(text).chain(images).collect::<Vec<_>>();
+                json!({"role": message.role, "content": parts})
+            })
+            .collect()
+    }
+}
+
+/// Whether a model reads images, and if not, why, or why it isn't known: shown under Ask's page
+/// switch.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Type)]
+pub struct ReadsImages {
+    pub reads: bool,
+    pub reason: Option<String>,
+}
+
+impl ReadsImages {
+    const YES: Self = Self {
+        reads: true,
+        reason: None,
+    };
+
+    fn no(reason: impl Into<String>) -> Self {
+        Self {
+            reads: false,
+            reason: Some(reason.into()),
+        }
+    }
 }
 
 /// A model's list prices and limits, from OpenRouter's public model list.
@@ -67,6 +158,9 @@ pub struct ModelInfo {
     /// Whether reasoning can be turned off: OpenRouter lists `none` among the model's
     /// efforts. A model whose reasoning is mandatory rejects `none`.
     pub turns_off: bool,
+    /// The kinds of input OpenRouter lists for it (`text`, `image`, `file`…); None if unlisted,
+    /// and for a model on this PC, whose server says ([`LocalServer::reads_images`]).
+    pub input_modalities: Option<BTreeSet<String>>,
 }
 
 impl ModelInfo {
@@ -96,7 +190,27 @@ impl ModelInfo {
             turns_off: listed["reasoning"]["supported_efforts"]
                 .as_array()
                 .is_some_and(|efforts| efforts.iter().any(|effort| effort == OFF)),
+            input_modalities: listed["architecture"]["input_modalities"]
+                .as_array()
+                .map(|kinds| {
+                    kinds
+                        .iter()
+                        .filter_map(|kind| Some(kind.as_str()?.to_owned()))
+                        .collect()
+                }),
         })
+    }
+
+    /// Whether it reads images, as OpenRouter lists it: for OpenRouter's models and the hosted
+    /// APIs' alike, which are priced by the same list.
+    pub fn reads_images(&self) -> ReadsImages {
+        match &self.input_modalities {
+            Some(kinds) if kinds.contains("image") => ReadsImages::YES,
+            Some(_) => ReadsImages::no("OpenRouter lists only text input for this model."),
+            None => ReadsImages::no(
+                "OpenRouter doesn't list this model's input, so it isn't known whether it reads images.",
+            ),
+        }
     }
 
     pub fn accepts(&self, parameter: &str) -> bool {
@@ -459,7 +573,8 @@ impl Chat for OpenRouter {
             params["reasoning"] = json!({"effort": effort});
         }
         let mut log = CallLog::new(&request, params.clone());
-        let mut body = json!({"model": request.model, "messages": request.messages});
+        let mut body =
+            json!({"model": request.model, "messages": Wire::Chat.messages(request.messages)});
         for (name, value) in params.as_object().expect("params is an object") {
             body[name] = value.clone();
         }
@@ -529,17 +644,6 @@ pub struct Hosted {
     pub budget: Budget,
     http_retries: u32,
     backoff: Duration,
-}
-
-/// How a hosted API takes a call.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-enum Wire {
-    /// OpenAI-style chat completions.
-    Chat,
-    /// Anthropic's Messages API.
-    Messages,
-    /// xAI's Responses API.
-    Responses,
 }
 
 #[derive(Clone, Copy, Debug)]
@@ -653,6 +757,8 @@ impl Hosted {
     pub async fn model_info(&mut self, model: &str) -> Result<ModelInfo> {
         let name = self.name(model);
         let mut info = if self.source == Source::Gemini && name.starts_with("gemma-") {
+            // OpenRouter's list still says what it takes, where it lists it.
+            let listed = self.prices.vendor_model_info(self.api.vendor, name).await;
             ModelInfo {
                 model: String::new(),
                 input_per_token: 0.0,
@@ -661,6 +767,7 @@ impl Hosted {
                 parameters: None,
                 open_weights: false,
                 turns_off: false,
+                input_modalities: listed.ok().and_then(|listed| listed.input_modalities),
             }
         } else {
             self.prices
@@ -742,16 +849,17 @@ impl Hosted {
 
     fn body(&self, request: &ChatRequest<'_>, params: &Value) -> Value {
         let model = self.name(request.model);
-        let mut body = match self.api.wire {
-            Wire::Chat => json!({"model": model, "messages": request.messages}),
-            Wire::Responses => json!({"model": model, "input": request.messages}),
+        let wire = self.api.wire;
+        let mut body = match wire {
+            Wire::Chat => json!({"model": model, "messages": wire.messages(request.messages)}),
+            Wire::Responses => json!({"model": model, "input": wire.messages(request.messages)}),
             Wire::Messages => {
                 // Anthropic takes the system prompt beside the messages, not among them.
                 let (system, messages): (Vec<_>, Vec<_>) = request
                     .messages
                     .iter()
                     .partition(|message| message.role == "system");
-                let mut body = json!({"model": model, "messages": messages});
+                let mut body = json!({"model": model, "messages": wire.messages(messages)});
                 if !system.is_empty() {
                     body["system"] = json!(
                         system
@@ -1013,8 +1121,45 @@ impl LocalServer {
             max_output_tokens: None,
             parameters: None,
             open_weights: true,
-            // The server says, for each model: `turns_off`.
+            // The server says, for each model: `turns_off` and `reads_images`.
             turns_off: false,
+            input_modalities: None,
+        }
+    }
+
+    /// Whether `model` reads images, as the server says: LM Studio's model list has
+    /// `capabilities.vision`, and Ollama's `/api/show` lists `vision` among its capabilities. A
+    /// server that doesn't answer leaves it unknown, which isn't an error.
+    pub async fn reads_images(&self, model: &str) -> ReadsImages {
+        let server = self.server();
+        let listed = async {
+            if self.name == "lmstudio" {
+                let data = self.call("/api/v1/models", None).await?;
+                Ok::<_, anyhow::Error>(
+                    data["models"]
+                        .as_array()
+                        .into_iter()
+                        .flatten()
+                        .find(|listed| listed["key"] == model)
+                        .is_some_and(|listed| listed["capabilities"]["vision"] == true),
+                )
+            } else {
+                let data = self
+                    .call("/api/show", Some(json!({"model": model})))
+                    .await?;
+                Ok(data["capabilities"]
+                    .as_array()
+                    .is_some_and(|kinds| kinds.iter().any(|kind| kind == "vision")))
+            }
+        };
+        match listed.await {
+            Ok(true) => ReadsImages::YES,
+            Ok(false) => ReadsImages::no(format!(
+                "This model doesn't read images: {server} lists no vision for it."
+            )),
+            Err(_) => ReadsImages::no(format!(
+                "{server} didn't answer, so it isn't known whether this model reads images."
+            )),
         }
     }
 
@@ -1145,39 +1290,50 @@ impl LocalServer {
         })
     }
 
-    /// Unloads every instance of `model`.
-    pub async fn unload(&self, model: &str) -> Result<()> {
+    /// Unloads every instance of `model`, and says whether any was loaded. A model the server
+    /// doesn't list has nothing loaded, so it isn't an error.
+    pub async fn unload(&self, model: &str) -> Result<bool> {
         if self.name != "lmstudio" {
+            // Asked first: a `keep_alive: 0` generate for a model Ollama hasn't loaded would load
+            // it to unload it.
+            if !self.state(model).await?.loaded {
+                return Ok(false);
+            }
             self.call(
                 "/api/generate",
                 Some(json!({"model": model, "keep_alive": 0})),
             )
             .await?;
-            return Ok(());
+            return Ok(true);
         }
         let data = self.call("/api/v1/models", None).await?;
-        let instances = data["models"]
-            .as_array()
-            .into_iter()
-            .flatten()
-            .filter(|listed| listed["key"] == model)
-            .flat_map(|listed| {
-                listed["loaded_instances"]
-                    .as_array()
-                    .cloned()
-                    .unwrap_or_default()
-            })
-            .filter_map(|instance| instance["id"].as_str().map(str::to_owned))
-            .collect::<Vec<_>>();
-        for instance in instances {
+        let instances = loaded_instances(&data, model);
+        for instance in &instances {
             self.call(
                 "/api/v1/models/unload",
                 Some(json!({"instance_id": instance})),
             )
             .await?;
         }
-        Ok(())
+        Ok(!instances.is_empty())
     }
+}
+
+/// The IDs of `model`'s loaded instances in LM Studio's model list; none when it isn't listed.
+fn loaded_instances(list: &Value, model: &str) -> Vec<String> {
+    list["models"]
+        .as_array()
+        .into_iter()
+        .flatten()
+        .filter(|listed| listed["key"] == model)
+        .flat_map(|listed| {
+            listed["loaded_instances"]
+                .as_array()
+                .cloned()
+                .unwrap_or_default()
+        })
+        .filter_map(|instance| instance["id"].as_str().map(str::to_owned))
+        .collect()
 }
 
 impl Chat for LocalServer {
@@ -1200,7 +1356,7 @@ impl Chat for LocalServer {
             .strip_prefix(self.name)
             .and_then(|key| key.strip_prefix('/'))
             .unwrap_or(request.model);
-        let mut body = json!({"model": model, "messages": request.messages});
+        let mut body = json!({"model": model, "messages": Wire::Chat.messages(request.messages)});
         for (name, value) in params.as_object().expect("params is an object") {
             body[name] = value.clone();
         }
@@ -1256,6 +1412,22 @@ fn content(message: &Value) -> Option<String> {
 mod tests {
     use super::*;
 
+    #[test]
+    fn lm_studio_unloads_only_the_models_loaded_instances() {
+        let list = json!({"models": [
+            {"key": "qwen3.8-27b", "loaded_instances": [{"id": "qwen3.8-27b"}, {"id": "qwen3.8-27b:2"}]},
+            {"key": "gemma-4-12b", "loaded_instances": []},
+            {"key": "other", "loaded_instances": [{"id": "other"}]},
+        ]});
+        assert_eq!(
+            loaded_instances(&list, "qwen3.8-27b"),
+            ["qwen3.8-27b", "qwen3.8-27b:2"]
+        );
+        assert!(loaded_instances(&list, "gemma-4-12b").is_empty());
+        // A key LM Studio no longer lists has nothing to unload, rather than an error.
+        assert!(loaded_instances(&list, "gone").is_empty());
+    }
+
     /// A model as OpenRouter's list had it on 2026-11-19, with `reasoning` as given.
     fn listed(id: &str, reasoning: Value) -> Value {
         json!({
@@ -1297,6 +1469,53 @@ mod tests {
         assert_eq!(loose("gpt-4o-2024-08-06"), loose("gpt-4o"));
         assert_eq!(loose("MiniMax-M2"), loose("minimax-m2"));
         assert_ne!(loose("gpt-5"), loose("gpt-5-mini"));
+    }
+
+    #[test]
+    fn a_page_goes_after_the_text_as_each_api_takes_an_image() {
+        let mut message = Message::new("user", "Lines");
+        message.images.push(crate::contract::PageImage {
+            page: 3,
+            width: 1,
+            height: 1,
+            base64: "AAAA".into(),
+        });
+        let plain = Message::new("system", "Rules");
+        let messages = [plain, message];
+        let chat = Wire::Chat.messages(&messages);
+        assert_eq!(chat[0], json!({"role": "system", "content": "Rules"}));
+        assert_eq!(
+            chat[1]["content"][0],
+            json!({"type": "text", "text": "Lines"})
+        );
+        assert_eq!(
+            chat[1]["content"][1]["image_url"]["url"],
+            "data:image/jpeg;base64,AAAA"
+        );
+        let anthropic = Wire::Messages.messages(&messages);
+        assert_eq!(anthropic[1]["content"][1]["source"]["data"], "AAAA");
+        let responses = Wire::Responses.messages(&messages);
+        assert_eq!(responses[1]["content"][0]["type"], "input_text");
+        assert_eq!(responses[1]["content"][1]["type"], "input_image");
+        assert_eq!(
+            estimate_message_tokens(&messages[1..]),
+            estimate_message_tokens(&[Message::new("user", "Lines")]) + PAGE_IMAGE_TOKENS
+        );
+    }
+
+    #[test]
+    fn openrouter_says_which_models_read_images() {
+        let mut vision = listed("google/gemma-4-31b-it", Value::Null);
+        vision["architecture"] = json!({"input_modalities": ["text", "image"]});
+        let mut text = listed("deepseek/deepseek-v4", Value::Null);
+        text["architecture"] = json!({"input_modalities": ["text"]});
+        let reads = |listed: &Value| ModelInfo::from_openrouter(listed).unwrap().reads_images();
+        assert!(reads(&vision).reads);
+        assert_eq!(
+            reads(&text).reason.as_deref(),
+            Some("OpenRouter lists only text input for this model.")
+        );
+        assert!(!reads(&listed("x/unlisted", Value::Null)).reads);
     }
 
     #[test]

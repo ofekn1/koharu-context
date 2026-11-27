@@ -217,6 +217,7 @@ mod tests {
             id: "ch07".to_owned(),
             title: None,
             project: "chapters/ch07.khrproj".to_owned(),
+            site_url: None,
         };
         let xml = comic_info(&series, &chapter, 24);
         assert!(xml.contains("<Series>Tea &amp; &lt;Cake&gt;</Series>"));

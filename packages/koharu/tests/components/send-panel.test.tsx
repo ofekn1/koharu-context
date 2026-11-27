@@ -1,5 +1,5 @@
 import { QueryClientProvider } from '@tanstack/react-query'
-import { render, screen } from '@testing-library/react'
+import { render, screen, waitFor } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { describe, expect, it, vi } from 'vitest'
 
@@ -14,6 +14,7 @@ import {
   type ChapterSend,
   type Estimate,
   type ProjectInfo,
+  type SendModel,
 } from '@koharu/bridge/protocol'
 
 const project = { name: 'chapter', revision: 1, active_page: 'page-1' } as unknown as ProjectInfo
@@ -46,9 +47,13 @@ const estimate: Estimate = {
   correction: null,
 }
 
-function open() {
+function open(
+  models: { model: SendModel; name: string }[] = [{ model, name: 'A model' }],
+  saved: SendModel | null = null,
+) {
   vi.spyOn(commands, 'getProject').mockResolvedValue(project)
-  vi.spyOn(commands, 'listSendModels').mockResolvedValue([{ model, name: 'A model' }])
+  vi.spyOn(commands, 'listSendModels').mockResolvedValue(models)
+  vi.spyOn(commands, 'getDefaultSendModel').mockResolvedValue(saved)
   vi.spyOn(commands, 'estimateChapterSend').mockResolvedValue(estimate)
   vi.spyOn(commands, 'getOpenrouterSpend').mockRejectedValue(new Error('offline'))
   queryClient.setQueryData(projectKey, project)
@@ -129,6 +134,44 @@ describe('Reasoning off', () => {
     await userEvent.click(await screen.findByRole('combobox', { name: 'Reasoning effort' }))
     expect(await screen.findByRole('option', { name: 'low' })).toBeInTheDocument()
     expect(screen.queryByRole('option', { name: 'off' })).not.toBeInTheDocument()
+  })
+})
+
+describe('The default model', () => {
+  const other = { source: 'open_router', model: 'b/other', effort: 'high' } as const
+  const models = [
+    { model, name: 'A model' },
+    { model: other, name: 'Other' },
+  ]
+
+  it('starts on the saved default and marks it, and Set as default saves the pick', async () => {
+    const saved = vi.spyOn(commands, 'setDefaultSendModel').mockResolvedValue(null)
+    open(models, other)
+    const picker = await screen.findByRole('combobox', { name: 'Model' })
+    await waitFor(() => expect(picker).toHaveTextContent('Other'))
+    expect(screen.getByRole('combobox', { name: 'Reasoning effort' })).toHaveTextContent('high')
+
+    // The default is already the pick, so there's nothing to set.
+    await userEvent.click(picker)
+    expect(await screen.findByRole('option', { name: /^Other/ })).toHaveTextContent(
+      'Other · default',
+    )
+    expect(screen.queryByRole('option', { name: 'Set as default' })).not.toBeInTheDocument()
+
+    await userEvent.click(screen.getByRole('option', { name: 'A model' }))
+    await waitFor(() => expect(picker).toHaveTextContent('A model'))
+    await userEvent.click(picker)
+    await userEvent.click(await screen.findByRole('option', { name: 'Set as default' }))
+    expect(saved).toHaveBeenCalledWith(model)
+  })
+
+  it("starts on Send's own when the default isn't listed", async () => {
+    open([{ model, name: 'A model' }], other)
+    const picker = await screen.findByRole('combobox', { name: 'Model' })
+    await waitFor(() =>
+      expect(queryClient.getQueryData(['cfmt-send-models', 'default'])).toEqual(other),
+    )
+    expect(picker).toHaveTextContent('A model')
   })
 })
 

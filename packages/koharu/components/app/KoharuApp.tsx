@@ -21,6 +21,12 @@ export function KoharuApp() {
   const settingsOpen = useKoharuStore((state) => state.settingsOpen)
   const activePage = project?.active_page
   const editorOpen = project !== undefined && project !== null && !settingsOpen
+  const setReading = useKoharuStore((state) => state.setReading)
+
+  // A chapter opens in the editor, whichever mode the last one closed in.
+  useEffect(() => {
+    if (project === null) setReading(false)
+  }, [project, setReading])
 
   useEffect(() => {
     if (!projectLoaded || selectedPages.length > 0) return

@@ -65,7 +65,7 @@ impl StageInput {
 #[async_trait]
 trait StageProcessor: Send + Sync {
     fn model(&self) -> &'static str;
-    fn skip(&self, _input: &StageInput) -> Result<bool> {
+    async fn skip(&self, _input: &StageInput) -> Result<bool> {
         Ok(false)
     }
     fn unload(&self) -> bool;
@@ -107,8 +107,8 @@ impl Stages {
         self.processor(stage).model()
     }
 
-    pub(crate) fn skip(&self, stage: Stage, input: &StageInput) -> Result<bool> {
-        self.processor(stage).skip(input)
+    pub(crate) async fn skip(&self, stage: Stage, input: &StageInput) -> Result<bool> {
+        self.processor(stage).skip(input).await
     }
 
     pub(crate) async fn load(&self, stage: Stage) -> Result<()> {
@@ -120,7 +120,13 @@ impl Stages {
     }
 
     pub(crate) fn unload(&self, stage: Stage) -> bool {
-        self.processor(stage).unload()
+        let unloaded = self.processor(stage).unload();
+        // Fork, after upstream 8e725fbf: the dropped model's memory stays in libtorch's cache,
+        // which the GPU counts as used, so unloading freed nothing for another model or program.
+        if unloaded {
+            koharu_ml::torch::Cuda::empty_cache();
+        }
+        unloaded
     }
 }
 

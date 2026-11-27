@@ -4,6 +4,9 @@
 //! harness cancels the call or the server stops. Each committed page is its own undo step, as with
 //! Run. Upstream's Agent tab tool is replaced rather than called, since it publishes no job.
 //! When upstream changes `process`, check this against it.
+//!
+//! `unload` is the window's Unload beside Run (`chapter::unload_models`), so an agent can free the
+//! GPU between Koharu's stages and a model on this PC.
 
 use std::sync::Arc;
 
@@ -33,8 +36,10 @@ use super::{
 use crate::commands::{
     ChannelExt as _,
     canvas::CanvasChannel,
+    chapter,
     processing::{Job, JobChannel, JobId, JobState, Processing},
     project::CurrentProject,
+    second_reading::SecondReading,
 };
 
 #[derive(Clone, Copy, Deserialize, JsonSchema)]
@@ -58,21 +63,64 @@ struct RunPipeline {
     elements: Vec<String>,
 }
 
+#[derive(Deserialize, JsonSchema)]
+struct NoArguments {}
+
 pub(super) fn definitions() -> Vec<Definition> {
-    vec![Definition {
-        name: "run_pipeline",
-        group: Group::Pipeline,
-        kind: Kind::Change,
-        description: "Run Koharu's pipeline (full, or one stage: detection, ocr, translation, \
+    vec![
+        Definition {
+            name: "run_pipeline",
+            group: Group::Pipeline,
+            kind: Kind::Change,
+            description: "Run Koharu's pipeline (full, or one stage: detection, ocr, translation, \
                       inpainting) on the open chapter: the whole chapter, some pages, or some text \
                       blocks. It shows in Koharu's progress bar, where the user can stop it, and \
                       reports progress. Each page it changes is its own undo step."
-            .to_owned(),
-        schema: serde_json::to_value(schema_for!(RunPipeline)).expect("schema serializes"),
-    }]
+                .to_owned(),
+            schema: serde_json::to_value(schema_for!(RunPipeline)).expect("schema serializes"),
+        },
+        Definition {
+            name: "unload",
+            group: Group::Pipeline,
+            kind: Kind::Frees,
+            description: "Free the GPU of every model Koharu loaded, as Unload beside Run does: \
+                          Detection's, OCR's and Inpainting's, read_with's engine, and the \
+                          translate model beside Run (in LM Studio or Ollama too). Call it when \
+                          done with run_pipeline or read_with, before a model on this PC needs \
+                          the GPU. The next run loads what it needs again. Changes no chapter; \
+                          answers with what it unloaded, and with server_error when LM Studio or \
+                          Ollama couldn't unload the translate model (Koharu's own are freed \
+                          anyway)."
+                .to_owned(),
+            schema: serde_json::to_value(schema_for!(NoArguments)).expect("schema serializes"),
+        },
+    ]
 }
 
 pub(super) async fn call(
+    handle: &AppHandle<CefRuntime>,
+    name: &str,
+    arguments: JsonObject,
+    control: &Control,
+    context: &RequestContext<RoleServer>,
+    cause: &koharu_scene::Cause,
+) -> Result<Outcome> {
+    match name {
+        "run_pipeline" => run_pipeline(handle, arguments, control, context, cause).await,
+        "unload" => {
+            let _: NoArguments = parse(arguments)?;
+            let unloaded = chapter::unload_models(
+                &handle.state::<koharu_pipeline::Pipeline>(),
+                &handle.state::<SecondReading>(),
+            )
+            .await;
+            Ok(Invocation::read(json!({ "unloaded": unloaded }))?.into())
+        }
+        _ => bail!("Koharu has no tool {name}"),
+    }
+}
+
+async fn run_pipeline(
     handle: &AppHandle<CefRuntime>,
     arguments: JsonObject,
     control: &Control,

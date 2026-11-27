@@ -5,8 +5,8 @@
 use anyhow::{Context as _, Result};
 use base64::{Engine as _, engine::general_purpose::STANDARD};
 use cfmt::{
-    ask::{self, Ask, AskSummary, AskedLine, Asks, Prepared, Setup, VersionLine},
-    llm::{Budget, Estimate, LocalServer, OpenRouter},
+    ask::{self, Ask, AskEstimate, AskSummary, AskedLine, Asks, Prepared, Setup, VersionLine},
+    llm::{Budget, LocalServer, ModelInfo, OpenRouter, ReadsImages},
     send::{SendModel, Source},
     writeback::{self, WriteLine},
 };
@@ -108,8 +108,28 @@ fn ask_with(open: &OpenChapter, id: Option<&str>, setup: Setup) -> Result<Ask> {
     })
 }
 
+/// Whether `model` reads images, for Ask's page switch: as the server on this PC says, or as
+/// OpenRouter's public list has it, which the hosted APIs' models are listed in too. Free.
+async fn reads_images(model: &SendModel, info: &ModelInfo) -> Result<ReadsImages> {
+    Ok(if model.source.local() {
+        local_server(model.source)?.reads_images(&model.model).await
+    } else {
+        info.reads_images()
+    })
+}
+
+/// Whether `model` reads images, and why not: Ask's page switch is greyed out with the reason for
+/// one that doesn't. Free.
+#[tauri::command]
+#[specta::specta]
+pub(crate) async fn send_model_reads_images(
+    model: SendModel,
+) -> std::result::Result<ReadsImages, Error> {
+    Ok(reads_images(&model, &prices(&model).await?).await?)
+}
+
 /// What asking `question` of the ask `id` (a new one while None) with `setup`, on `model`,
-/// should cost before a repair. Free: it calls no model.
+/// should cost before a repair, with the page's share when it goes. Free: it calls no model.
 #[tauri::command]
 #[specta::specta]
 pub(crate) async fn estimate_ask(
@@ -118,16 +138,20 @@ pub(crate) async fn estimate_ask(
     id: Option<String>,
     question: String,
     project: State<'_, CurrentProject>,
-) -> std::result::Result<Estimate, Error> {
+) -> std::result::Result<AskEstimate, Error> {
     let open = open_chapter(&project).await?;
     let prepared = prepared(&open, &setup)?;
+    let pages = setup.page_image;
     let ask = ask_with(&open, id.as_deref(), setup)?;
+    let info = prices(&model).await?;
+    let pages = pages && reads_images(&model, &info).await?.reads;
     Ok(prepared.estimate(
         &ask.turns,
         question.trim(),
-        &prices(&model).await?,
+        &info,
         &model,
         &open.runs,
+        pages,
     )?)
 }
 
@@ -148,33 +172,40 @@ pub(crate) async fn ask(
     let control = take_send_slot(cap_usd)?;
     let result = async {
         let open = open_chapter(&project).await?;
-        let prepared = prepared(&open, &setup)?;
+        let mut prepared = prepared(&open, &setup)?;
+        let pages = setup.page_image;
         let mut ask = ask_with(&open, id.as_deref(), setup)?;
         let runs = &open.runs;
+        // With the switch on, a model that reads no images gets the ask without the page.
         macro_rules! reply {
-            ($client:expr, $info:expr) => {
+            ($client:expr, $info:expr, $reads:expr) => {{
+                if pages && $reads.reads {
+                    let images = ask::page_images(&open.snapshot, prepared.pages()).await?;
+                    prepared.attach_pages(images);
+                }
                 ask::reply(
                     $client, $info, &model, cap_usd, runs, &prepared, &mut ask, &question, &control,
                 )
                 .await
-            };
+            }};
         }
         match model.source {
             Source::OpenRouter => {
                 let mut client = OpenRouter::new(openrouter_key()?, Budget::new(cap_usd))?;
                 client.check_key()?;
                 let info = client.model_info(&model.model).await?;
-                reply!(&mut client, &info)?;
+                reply!(&mut client, &info, info.reads_images())?;
             }
             source if !source.local() => {
                 let mut client = hosted(source, Budget::new(cap_usd))?;
                 let info = client.model_info(&model.id()).await?;
-                reply!(&mut client, &info)?;
+                reply!(&mut client, &info, info.reads_images())?;
             }
             source => {
                 let mut client = local_server(source)?;
                 let info = LocalServer::model_info(&model.id());
-                reply!(&mut client, &info)?;
+                let reads = client.reads_images(&model.model).await;
+                reply!(&mut client, &info, reads)?;
             }
         }
         asks(&open).save(&ask)?;

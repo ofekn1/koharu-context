@@ -309,7 +309,8 @@ export function grow(delta: 1 | -1): void {
 const CLOSED_TRIGGER = '[aria-haspopup]:not(input):not([aria-expanded="true"])'
 
 // What keeps its own arrow keys: text fields, and dropdowns, menus and lists while focused or open.
-const FIELDS =
+/** Fields and controls that take the keyboard themselves, which page and block keys leave alone. */
+export const FIELDS =
   'input, textarea, select, [contenteditable=""], [contenteditable="true"], [role="combobox"], [role="listbox"], [role="option"], [role="menu"], [role="menuitem"], [role="menuitemcheckbox"], [role="slider"], [role="spinbutton"]'
 
 /** While `enabled`, which the Chapter tab makes true for an open chapter, selection or none, ↑ and

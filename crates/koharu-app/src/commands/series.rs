@@ -29,7 +29,7 @@ use super::{
 };
 
 const COVER_EDGE: u32 = 480;
-const COVER_FORMATS: [&str; 5] = ["png", "jpg", "jpeg", "webp", "bmp"];
+pub(super) const COVER_FORMATS: [&str; 5] = ["png", "jpg", "jpeg", "webp", "bmp"];
 
 #[derive(Clone, Debug, Serialize, Type)]
 pub struct SeriesSummary {
@@ -41,6 +41,11 @@ pub struct SeriesSummary {
     pub cover: Option<String>,
     /// Why the series' `series.json` doesn't load.
     pub error: Option<String>,
+    /// The name of the site the series is linked to, which the list shows only with the Gallery
+    /// on.
+    pub site: Option<String>,
+    /// The series' page on its site, so the gallery knows a site's series is in Koharu.
+    pub site_url: Option<String>,
 }
 
 #[derive(Clone, Debug, Serialize, Type)]
@@ -104,6 +109,8 @@ pub struct ChapterState {
     /// When its project was last saved, in Unix milliseconds.
     #[specta(type = Option<f64>)]
     pub edited: Option<u64>,
+    /// Its copy of the series' fonts, None when they were never applied to it.
+    pub fonts: Option<cfmt::font::TagFonts>,
     pub error: Option<String>,
 }
 
@@ -121,7 +128,7 @@ pub struct SeriesImport {
 
 #[derive(Type)]
 #[specta(transparent)]
-pub(crate) struct CoverBytes(#[specta(type = Vec<u8>)] Vec<u8>);
+pub(crate) struct CoverBytes(#[specta(type = Vec<u8>)] pub(crate) Vec<u8>);
 
 impl IpcResponse for CoverBytes {
     fn body(self) -> tauri::Result<tauri::ipc::InvokeResponseBody> {
@@ -159,7 +166,7 @@ fn cover_version(library: &Library, series: &Series) -> Option<String> {
     Some(format!("{}:{}", series.cover.as_deref()?, modified(&path)?))
 }
 
-fn clean(text: Option<String>) -> Option<String> {
+pub(super) fn clean(text: Option<String>) -> Option<String> {
     text.map(|text| text.trim().to_owned())
         .filter(|text| !text.is_empty())
 }
@@ -178,6 +185,8 @@ pub(crate) async fn list_series() -> std::result::Result<Vec<SeriesSummary>, Err
                 chapters: series.chapters.len(),
                 cover: cover_version(&library, &series),
                 error: None,
+                site: super::gallery::site_name(&series),
+                site_url: series.site_url.clone(),
             },
             Err(error) => SeriesSummary {
                 title: listed.id.clone(),
@@ -185,6 +194,8 @@ pub(crate) async fn list_series() -> std::result::Result<Vec<SeriesSummary>, Err
                 chapters: 0,
                 cover: None,
                 error: Some(format!("{error:#}")),
+                site: None,
+                site_url: None,
             },
         })
         .collect())
@@ -275,6 +286,7 @@ async fn chapter_state(
         done_lines: 0,
         cleaned_pages: 0,
         edited: None,
+        fonts: None,
         error: None,
     };
     let path = match library.project_path(series, chapter) {
@@ -325,6 +337,7 @@ fn read_snapshot(
     let blocks = cfmt::send::blocks(snapshot)?;
     let pages = Project::pages(snapshot)?;
     state.pages = pages.len();
+    state.fonts = cfmt::font::copy(snapshot)?;
     for (index, summary) in pages.iter().enumerate() {
         let number = index as u32 + 1;
         let mut texts = blocks
@@ -459,6 +472,21 @@ pub(crate) async fn save_series_details(
         series.synopsis = clean(synopsis);
         series.notes = clean(notes);
         series.style = clean(style);
+        Ok(())
+    })?;
+    Ok(())
+}
+
+/// Saves the series' fonts per tag. No chapter changes: each keeps its own copy until the fonts are
+/// applied in it.
+#[tauri::command]
+#[specta::specta]
+pub(crate) async fn set_series_fonts(
+    id: String,
+    fonts: cfmt::font::TagFonts,
+) -> std::result::Result<(), Error> {
+    library()?.update(&id, |series| {
+        series.fonts = fonts;
         Ok(())
     })?;
     Ok(())
@@ -665,13 +693,18 @@ fn importable(path: &Path) -> bool {
         .is_some_and(|extension| extension.parse::<import::Format>().is_ok())
 }
 
-/// Makes the chapter's project inside the series from `files` and adds it to `series.json`. A
+/// The pages of `files`, read as upstream's `import` reads them.
+async fn import_files(files: Vec<PathBuf>) -> Result<Vec<import::Page>> {
+    tokio_rayon::spawn(move || import::import(files)).await
+}
+
+/// Makes the chapter's project inside the series with `pages` and adds it to `series.json`. A
 /// failure takes both back out.
-async fn add_chapter(
+pub(super) async fn add_chapter(
     library: &Library,
     series: &str,
     chapter: Chapter,
-    files: Vec<PathBuf>,
+    pages: Vec<import::Page>,
 ) -> Result<(Chapter, Project)> {
     let (relative, path) = library.new_project_path(&library.load(series)?, &chapter.id)?;
     let chapter = Chapter {
@@ -682,7 +715,8 @@ async fn add_chapter(
         series.chapters.push(chapter.clone());
         Ok(())
     })?;
-    match create_chapter_project(chapter_name(&added, &chapter), path.clone(), files).await {
+    let name = chapter_name(&added, &chapter);
+    match create_chapter_project(name, path.clone(), pages, &added.fonts).await {
         Ok(project) => Ok((chapter, project)),
         Err(error) => {
             // The project is dropped by now, so its lock is free and the half-made folder can go.
@@ -696,14 +730,14 @@ async fn add_chapter(
     }
 }
 
-/// A new project with the pages in it, as upstream's `import` adds them. Not an undo step: the
-/// chapter starts with its pages.
+/// A new project with the pages in it, as upstream's `import` adds them, and its copy of the
+/// series' fonts. Not an undo step: the chapter starts with its pages and fonts.
 async fn create_chapter_project(
     name: String,
     path: PathBuf,
-    files: Vec<PathBuf>,
+    pages: Vec<import::Page>,
+    fonts: &cfmt::font::TagFonts,
 ) -> Result<Project> {
-    let pages = tokio_rayon::spawn(move || import::import(files)).await?;
     let mut project = Project::create(name, path).await?;
     let source = AssetRole::new("source")?;
     let patch = project.snapshot().patch(|edit| {
@@ -729,6 +763,11 @@ async fn create_chapter_project(
                     },
                 ),
             )?;
+        }
+        if !fonts.is_empty() {
+            edit.set_project(&cfmt::font::ChapterFonts {
+                fonts: fonts.clone(),
+            })?;
         }
         Ok(())
     })?;
@@ -758,16 +797,28 @@ pub(crate) async fn add_series_chapter(
         id: chapter.trim().to_owned(),
         title: clean(title),
         project: String::new(),
+        site_url: None,
     };
     // Checked before the dialog, so a taken ID doesn't cost a pick.
     library.new_project_path(&library.load(&series)?, &chapter.id)?;
     let Some(files) = pick_pages(&window, source).await? else {
         return Ok(false);
     };
-    let (chapter, project) = add_chapter(&library, &series, chapter, files).await?;
-    chapter::opened(project.session.project_id(), &series, &chapter.id);
-    replace_project(&handle, project).await?;
+    let pages = import_files(files).await?;
+    let (chapter, project) = add_chapter(&library, &series, chapter, pages).await?;
+    open_added(&handle, &series, &chapter, project).await?;
     Ok(true)
+}
+
+/// Opens a chapter just added, as the editor's project.
+pub(super) async fn open_added(
+    handle: &AppHandle<CefRuntime>,
+    series: &str,
+    chapter: &Chapter,
+    project: Project,
+) -> Result<()> {
+    chapter::opened(project.session.project_id(), series, &chapter.id);
+    replace_project(handle, project).await
 }
 
 /// A chapter a batch would add, as the preview lists it.
@@ -913,12 +964,14 @@ pub(crate) async fn add_series_chapters(
             id: id.clone(),
             title: None,
             project: String::new(),
+            site_url: None,
         };
         // Each project is dropped as soon as it's made: the chapters aren't opened.
-        let error = add_chapter(&library, &series, chapter, files)
-            .await
-            .err()
-            .map(|error| format!("{error:#}"));
+        let made = async {
+            let pages = import_files(files).await?;
+            add_chapter(&library, &series, chapter, pages).await
+        };
+        let error = made.await.err().map(|error| format!("{error:#}"));
         if let Some(error) = &error {
             tracing::warn!(chapter = %id, %error, "a batch chapter wasn't added");
         }
@@ -976,6 +1029,7 @@ async fn move_project(
         id: chapter_id,
         title: clean(title),
         project: relative,
+        site_url: None,
     };
     let added = library.update(series, |series| {
         series.chapters.push(chapter.clone());

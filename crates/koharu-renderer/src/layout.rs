@@ -393,7 +393,7 @@ impl<'a> TextLayout<'a> {
                     minimum,
                     maximum,
                     |size| layout.run_with_size(text, size),
-                    &fits,
+                    fits,
                 );
             }
             let maximum_layout = layout.run_with_size(text, maximum)?;

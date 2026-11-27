@@ -21,7 +21,7 @@ pub use frame::{
     RenderDependency, RenderDiagnostic, RetentionStats, TextMetadata,
 };
 pub use layout::WritingMode;
-pub use renderer::Renderer;
+pub use renderer::{DefaultFont, DefaultFontChoice, Renderer};
 pub use types::{FontFace, FontFamily, FontMetadata, FontRange, FontSource, FontStyle, TextAlign};
 
 pub(crate) use layout::{HyphenationPolicy, LayoutRun, TextLayout};

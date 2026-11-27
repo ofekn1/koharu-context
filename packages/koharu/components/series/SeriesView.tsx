@@ -3,15 +3,21 @@
 import {
   Archive,
   Ellipsis,
+  Globe,
   ImagePlus,
   LoaderCircle,
   Pencil,
   Plus,
   SquareStack,
   Trash2,
+  Unlink,
 } from 'lucide-react'
 import { useState } from 'react'
 
+import { gallery } from '@/components/gallery/GalleryPreferences'
+import { LinkSiteDialog, UnlinkSiteDialog } from '@/components/gallery/LinkSiteDialog'
+import { SiteChapters } from '@/components/gallery/SiteChapters'
+import { useFeature } from '@/components/preferences/features'
 import { call } from '@/lib/backend'
 import { pageKey, pagesKey, projectKey, refresh } from '@/lib/queries'
 import { commands, type ChapterState } from '@koharu/bridge/protocol'
@@ -28,12 +34,13 @@ import { toast } from '@koharu/ui/components/toast'
 
 import { AddChapterDialog } from './AddChapterDialog'
 import { AddChaptersDialog } from './AddChaptersDialog'
-import { refreshSeries, useSeries, useSeriesHome } from './api'
+import { refreshSeries, type SeriesTab, useSeries, useSeriesHome, useSeriesList } from './api'
 import { CastEditor } from './CastEditor'
 import { ChapterList } from './ChapterList'
 import { Cover } from './Cover'
 import { DeleteDialog, type DeleteTarget } from './DeleteDialog'
 import { DetailsDialog } from './DetailsDialog'
+import { FontsEditor } from './FontsEditor'
 import { megabytes, plural } from './format'
 import { NotesEditor } from './NotesEditor'
 import { RenameDialog } from './RenameDialog'
@@ -48,7 +55,13 @@ export function SeriesView({ id }: { id: string }) {
   const [backingUp, setBackingUp] = useState(false)
   const [deleting, setDeleting] = useState<DeleteTarget | null>(null)
   const [renaming, setRenaming] = useState<ChapterState | null>(null)
+  const [linking, setLinking] = useState(false)
+  const [unlinking, setUnlinking] = useState(false)
   const select = useSeriesHome((state) => state.select)
+  const tab = useSeriesHome((state) => state.tab)
+  const showTab = useSeriesHome((state) => state.showTab)
+  const galleryOn = useFeature(gallery)
+  const site = useSeriesList().data?.find((entry) => entry.id === id)?.site ?? null
   const overview = query.data
 
   if (!overview) {
@@ -151,6 +164,18 @@ export function SeriesView({ id }: { id: string }) {
                   <Ellipsis />
                 </DropdownMenuTrigger>
                 <DropdownMenuContent align='end' className='min-w-40'>
+                  {galleryOn && (
+                    <DropdownMenuItem className='text-[11px]' onClick={() => setLinking(true)}>
+                      <Globe />
+                      {series.site_url ? 'Change the site link…' : 'Link to a site…'}
+                    </DropdownMenuItem>
+                  )}
+                  {galleryOn && series.site_url && (
+                    <DropdownMenuItem className='text-[11px]' onClick={() => setUnlinking(true)}>
+                      <Unlink />
+                      Remove the site link…
+                    </DropdownMenuItem>
+                  )}
                   <DropdownMenuItem
                     className='text-[11px]'
                     disabled={backingUp}
@@ -224,7 +249,7 @@ export function SeriesView({ id }: { id: string }) {
           </div>
         </header>
 
-        <Tabs defaultValue='chapters' className='mt-8'>
+        <Tabs value={tab} onValueChange={(next) => showTab(next as SeriesTab)} className='mt-8'>
           <TabsList
             variant='line'
             className='h-9 w-full justify-start rounded-none border-b border-border/70 pb-0'
@@ -239,6 +264,9 @@ export function SeriesView({ id }: { id: string }) {
             <TabsTrigger value='notes' className='flex-none px-3 text-[12px]'>
               Series notes
             </TabsTrigger>
+            <TabsTrigger value='fonts' className='flex-none px-3 text-[12px]'>
+              Fonts
+            </TabsTrigger>
           </TabsList>
           <TabsContent value='chapters' className='pt-4'>
             <ChapterList
@@ -249,6 +277,7 @@ export function SeriesView({ id }: { id: string }) {
                 setDeleting({ series: series.series, title, chapters, chapter })
               }
             />
+            {galleryOn && <SiteChapters series={series} title={title} site={site} />}
           </TabsContent>
           <TabsContent value='cast' className='pt-4'>
             <CastEditor overview={overview} draft={`cast:${series.series}`} />
@@ -256,12 +285,26 @@ export function SeriesView({ id }: { id: string }) {
           <TabsContent value='notes' className='pt-4'>
             <NotesEditor series={series} />
           </TabsContent>
+          <TabsContent value='fonts' className='pt-4'>
+            <FontsEditor series={series} chapters={chapters} />
+          </TabsContent>
         </Tabs>
       </div>
 
       <AddChapterDialog series={series} open={adding} onOpenChange={setAdding} />
       <AddChaptersDialog series={series} open={addingSeveral} onOpenChange={setAddingSeveral} />
       <DetailsDialog series={series} open={editing} onOpenChange={setEditing} />
+      {galleryOn && (
+        <>
+          <LinkSiteDialog series={series} open={linking} onOpenChange={setLinking} />
+          <UnlinkSiteDialog
+            series={series}
+            site={site ?? 'the site'}
+            open={unlinking}
+            onOpenChange={setUnlinking}
+          />
+        </>
+      )}
       <RenameDialog
         series={series.series}
         chapter={renaming}

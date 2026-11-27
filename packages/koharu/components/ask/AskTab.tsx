@@ -1,6 +1,6 @@
 'use client'
 
-import { Check, ChevronDown, ChevronUp, Send } from 'lucide-react'
+import { Check, ChevronDown, ChevronUp, ImageIcon, Send } from 'lucide-react'
 import { useEffect, useRef, useState, type ReactNode } from 'react'
 
 import { useKoharuStore } from '@/lib/store'
@@ -10,6 +10,7 @@ import type {
   ChapterSend,
   EntityId,
   GlossaryEntry,
+  ReadsImages,
   SendModel,
   Setup,
   Turn,
@@ -38,6 +39,7 @@ import {
   useAskLines,
   useAsks,
   useAskState,
+  useReadsImages,
   writeVersion,
   type OpenAsk,
 } from './ask'
@@ -47,17 +49,27 @@ const LOCAL_CONTEXT = 16_384
 
 const STARTERS = ['What does this play on?', '3 less literal versions', 'Is the tone right?']
 
-/** "3 lines on page 7", by counts: the IDs of a few lines confused more than they said. */
-function linesOnPages(count: number, pages: number[]): string {
-  const lines = `${count} line${count === 1 ? '' : 's'}`
-  if (pages.length === 0) return lines
-  if (pages.length === 1) return `${lines} on page ${pages[0]}`
+/** "page 7", "pages 7–8" or "pages 3, 5 and 7". */
+function pagesText(pages: number[]): string {
+  if (pages.length === 1) return `page ${pages[0]}`
   const last = pages[pages.length - 1]
   const consecutive = pages.every((page, n) => n === 0 || page === pages[n - 1] + 1)
   return consecutive
-    ? `${lines} on pages ${pages[0]}–${last}`
-    : `${lines} on pages ${pages.slice(0, -1).join(', ')} and ${last}`
+    ? `pages ${pages[0]}–${last}`
+    : `pages ${pages.slice(0, -1).join(', ')} and ${last}`
 }
+
+/** "3 lines on page 7", by counts: the IDs of a few lines confused more than they said. */
+function linesOnPages(count: number, pages: number[]): string {
+  const lines = `${count} line${count === 1 ? '' : 's'}`
+  return pages.length === 0 ? lines : `${lines} on ${pagesText(pages)}`
+}
+
+/** "a, b and c". */
+const listed = (items: string[]) =>
+  items.length < 2 ? items.join('') : `${items.slice(0, -1).join(', ')} and ${items.at(-1)}`
+
+const capitalized = (text: string) => text.charAt(0).toUpperCase() + text.slice(1)
 
 const pagesOf = (lines: AskedLine[]) => [
   ...new Set(lines.filter((line) => line.rewrite).map((line) => line.page)),
@@ -96,6 +108,8 @@ function AskChapter({ send }: { send: ChapterSend }) {
   const stored = useAskState((state) => state.open)
   const open = stored?.chapter === chapter ? stored : null
   const lines = useAskLines(open?.setup ?? null)
+  const model = useAskModel(send)
+  const reads = useReadsImages(model).data
   const [changing, setChanging] = useState(false)
   const [menu, setMenu] = useState(false)
 
@@ -163,13 +177,19 @@ function AskChapter({ send }: { send: ChapterSend }) {
           )}
           {data &&
             (started && !changing ? (
-              <SetupSummary lines={data} setup={open.setup} onChange={() => setChanging(true)} />
+              <SetupSummary
+                lines={data}
+                setup={open.setup}
+                readsImages={reads?.reads ?? false}
+                onChange={() => setChanging(true)}
+              />
             ) : (
               <div className='mx-3 mb-2 max-h-[55%] shrink-0 overflow-y-auto'>
                 <SetupCard
                   open={open}
                   lines={data}
                   glossary={send.glossary}
+                  readsImages={reads}
                   onDone={started ? () => setChanging(false) : undefined}
                 />
               </div>
@@ -190,7 +210,7 @@ function AskChapter({ send }: { send: ChapterSend }) {
               onNew={() => newAsk(chapter, selected, send.series_text)}
             />
           )}
-          <Composer send={send} open={open} lines={data} />
+          <Composer send={send} model={model} open={open} lines={data} />
         </>
       )}
     </div>
@@ -284,10 +304,13 @@ function EarlierAsks({
 function SetupSummary({
   lines,
   setup,
+  readsImages,
   onChange,
 }: {
   lines: AskLines
   setup: Setup
+  /** The model picked reads images, so the page goes with the switch on. */
+  readsImages: boolean
   onChange: () => void
 }) {
   const rewrite = lines.lines.filter((line) => line.rewrite).length
@@ -297,12 +320,17 @@ function SetupSummary({
     context > 0 && `reads ${context === 1 ? 'one' : context} for context`,
   ].filter(Boolean)
   const glossary = lines.glossary.length
+  const pages = pagesOf(lines.lines)
+  const extras = [
+    glossary > 0 && `${glossary} glossary ${glossary === 1 ? 'entry' : 'entries'}`,
+    setup.series_text && 'the series text',
+    setup.page_image && readsImages && pages.length > 0 && pagesText(pages),
+  ].filter((extra): extra is string => Boolean(extra))
   return (
     <div className='mx-3 mb-2 flex shrink-0 items-start gap-2 rounded-[10px] border border-border bg-foreground/[0.03] px-2.5 py-2 text-[12px] leading-[17px]'>
       <span className='flex-1 text-muted-foreground'>
         {parts.join(', ')}
-        {glossary > 0 && `, with ${glossary} glossary ${glossary === 1 ? 'entry' : 'entries'}`}
-        {setup.series_text && (glossary > 0 ? ' and the series text' : ', with the series text')}
+        {extras.length > 0 && `, with ${listed(extras)}`}
       </span>
       <button type='button' className='shrink-0 font-medium text-primary' onClick={onChange}>
         Change
@@ -317,11 +345,14 @@ function SetupCard({
   open,
   lines,
   glossary,
+  readsImages,
   onDone,
 }: {
   open: OpenAsk
   lines: AskLines
   glossary: GlossaryEntry[]
+  /** Whether the model picked reads images; undefined until its source says. */
+  readsImages: ReadsImages | undefined
   onDone?: () => void
 }) {
   const setup = open.setup
@@ -401,6 +432,46 @@ function SetupCard({
         />
         Series summary, notes and style rules
       </label>
+      <PageSwitch
+        pages={pagesOf(lines.lines)}
+        on={setup.page_image ?? false}
+        readsImages={readsImages}
+        onChange={(on) => setSetup({ ...setup, page_image: on })}
+      />
+    </div>
+  )
+}
+
+/** The Rewrite lines' pages as images. Greyed out, with the reason, for a model that reads none:
+ * a switch left on stays on, and the ask goes without the page until a model that reads images is
+ * picked. */
+function PageSwitch({
+  pages,
+  on,
+  readsImages,
+  onChange,
+}: {
+  pages: number[]
+  on: boolean
+  readsImages: ReadsImages | undefined
+  onChange: (on: boolean) => void
+}) {
+  if (pages.length === 0) return null
+  const greyed = !readsImages?.reads
+  const label = `${capitalized(pagesText(pages))}, as ${pages.length === 1 ? 'an image' : 'images'}`
+  return (
+    <div className='grid gap-0.5'>
+      <label
+        className={cn('flex items-center gap-2 text-[12px]', greyed && 'text-muted-foreground')}
+      >
+        <Switch size='sm' checked={on} disabled={greyed} onCheckedChange={onChange} />
+        {label}
+      </label>
+      {readsImages?.reason && (
+        <span className='pl-9 text-[11px] leading-[15px] text-muted-foreground'>
+          {readsImages.reason}
+        </span>
+      )}
     </div>
   )
 }
@@ -595,8 +666,16 @@ function TurnView({ turn, index, open }: { turn: Turn; index: number; open: Open
   switch (turn.kind) {
     case 'asked':
       return (
-        <div className='max-w-[85%] self-end rounded-[12px_12px_4px_12px] bg-primary/20 px-2.5 py-2 break-words whitespace-pre-wrap'>
-          {turn.text}
+        <div className='grid max-w-[85%] justify-items-end gap-1 self-end'>
+          <div className='rounded-[12px_12px_4px_12px] bg-primary/20 px-2.5 py-2 break-words whitespace-pre-wrap'>
+            {turn.text}
+          </div>
+          {turn.pages && turn.pages.length > 0 && (
+            <span className='flex items-center gap-1 text-[11px] text-muted-foreground'>
+              <ImageIcon className='size-3' aria-hidden />
+              with {pagesText(turn.pages)}
+            </span>
+          )}
         </div>
       )
     case 'replied':
@@ -604,7 +683,7 @@ function TurnView({ turn, index, open }: { turn: Turn; index: number; open: Open
     case 'changed':
       return (
         <span className='text-center text-[11px] text-muted-foreground'>
-          The lines changed: the next message sends them as they are now.
+          What the model gets changed: the next message sends it as it is now.
         </span>
       )
     case 'wrote':
@@ -821,25 +900,32 @@ function VersionCard({
  * too short for the call is loaded first, as Send loads it. */
 function Composer({
   send,
+  model,
   open,
   lines,
 }: {
   send: ChapterSend
+  model: SendModel
   open: OpenAsk
   lines: AskLines | undefined
 }) {
   const [text, setText] = useState('')
   const [loading, setLoading] = useState<string | null>(null)
-  const model = useAskModel(send)
   const running = useAskState((state) => state.started)
   const estimate = useAskEstimate(model, open)
   const capUsd = send.default_cap_usd
-  const cost = estimate.data?.cost_usd
+  const cost = estimate.data?.estimate.cost_usd
+  const pagesUsd = estimate.data?.pages_usd ?? null
   const local = isLocal(model)
   const overCap = !local && cost !== undefined && cost > capUsd
   // A model that thinks first can spend more on it than the reply: a thread is loaded with room
   // to go on, so it isn't loaded again every turn.
-  const context = estimate.data ? Math.max(contextFor(estimate.data), LOCAL_CONTEXT) : null
+  const context = estimate.data ? Math.max(contextFor(estimate.data.estimate), LOCAL_CONTEXT) : null
+  const pages = lines ? pagesOf(lines.lines) : []
+  const ofIt =
+    pagesUsd === null
+      ? ''
+      : `, ${dollars(pagesUsd, 3)} of it the ${pages.length === 1 ? 'page' : 'pages'}`
   const localState = useLocalModel(model).data
   const loadFirst = context !== null && needsLoad(model, localState, context)
   const rewrite = lines?.lines.filter((line) => line.rewrite).length ?? 0
@@ -882,7 +968,7 @@ function Composer({
         ? 'estimating…'
         : overCap
           ? `about ${dollars(cost, 3)}, over the ${dollars(capUsd)} cap`
-          : `next about ${dollars(cost, 3)}`
+          : `next about ${dollars(cost, 3)}${ofIt}`
 
   return (
     <div className='shrink-0 px-3 pb-3'>

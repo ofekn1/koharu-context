@@ -430,7 +430,14 @@ function FontList({
   )
 }
 
-function FontPreviewLabel({ family, className }: { family: FontFamily; className?: string }) {
+// Fork: the series' Fonts tab shows each tag's font with it.
+export function FontPreviewLabel({
+  family,
+  className,
+}: {
+  family: FontFamily
+  className?: string
+}) {
   const previewQuery = useFontPreview(family)
   const preview = previewQuery.data
   const [url, setUrl] = useState<string | null>(null)

@@ -30,6 +30,30 @@ const resizeDirections: Record<ResizeHandle, Point> = {
   w: { x: -1, y: 0 },
 }
 
+/** The camera that fits a page of `pageWidth` by `pageHeight` whole in the viewport, centred;
+ * all in physical pixels. The editor's Fit Window and the reader both fit with it. */
+export function containCamera(
+  viewportWidth: number,
+  viewportHeight: number,
+  pageWidth: number,
+  pageHeight: number,
+): Camera {
+  if (viewportWidth <= 0 || viewportHeight <= 0 || pageWidth <= 0 || pageHeight <= 0) {
+    return { zoom: 1, translation: [0, 0] }
+  }
+  const zoom = Math.max(
+    Number.EPSILON,
+    Math.min(viewportWidth / pageWidth, viewportHeight / pageHeight),
+  )
+  return {
+    zoom,
+    translation: [
+      (viewportWidth - pageWidth * zoom) * 0.5,
+      (viewportHeight - pageHeight * zoom) * 0.5,
+    ],
+  }
+}
+
 export function physicalPoint(clientX: number, clientY: number, bounds: DOMRect): Point {
   const dpr = window.devicePixelRatio
   return { x: (clientX - bounds.x) * dpr, y: (clientY - bounds.y) * dpr }

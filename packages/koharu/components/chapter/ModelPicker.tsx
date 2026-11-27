@@ -23,29 +23,41 @@ import {
   type HostedSource,
   isLocal,
   OFF,
+  setDefaultModel,
+  useDefaultSendModel,
   useSendModels,
   useTurnsOff,
 } from './send'
 
 const CHOOSE = 'choose'
+const SET_DEFAULT = 'set-default'
 const NO_MODEL = 'no-model'
 const DEFAULT_EFFORT = 'default'
 
 export const pickKey = (model: SendModel) => `${model.source}|${model.model}`
 
-/** The model a Send or an Ask calls: the one picked, while the picker still lists it or it's on
- * this PC; else Send's own, unless the picker doesn't list it (no OpenRouter key, or hidden in
- * *Choose models*): then the first it does. A local server that stops answering drops its models
- * from the list, and the call should say so rather than move to a paid model. */
+/** The model a Send or an Ask calls: the one picked this session, then the default, each while
+ * the picker still lists it or it's on this PC; else Send's own, unless the picker doesn't list
+ * it (no OpenRouter key, or hidden in *Choose models*): then the first it does. A local server
+ * that stops answering drops its models from the list, and the call should say so rather than
+ * move to a paid model. */
 export function useCallModel(send: ChapterSend, picked: SendModel | null): SendModel {
   const choices = useSendModels().data
+  const saved = useDefaultSendModel().data ?? null
   const lists = (model: SendModel) =>
     choices?.some((choice) => pickKey(choice.model) === pickKey(model)) ?? true
+  const usable = (model: SendModel | null) =>
+    model && (lists(model) || isLocal(model)) ? model : null
   return (
-    (picked && (lists(picked) || isLocal(picked)) ? picked : null) ??
+    usable(picked) ??
+    usable(saved) ??
     (lists(send.model) ? send.model : (choices?.[0]?.model ?? send.model))
   )
 }
+
+/** Whether `a` and `b` are the same model at the same effort. */
+const sameCall = (a: SendModel, b: SendModel | null) =>
+  b !== null && pickKey(a) === pickKey(b) && (a.effort ?? null) === (b.effort ?? null)
 
 /** Where `model` runs, as the line under the picker says it. */
 export function whereItRuns(model: SendModel): string {
@@ -64,8 +76,9 @@ export function whereItRuns(model: SendModel): string {
 /** The model a call goes to, for Send and Ask alike: Send's own and the others that
  * passed the harness's bar on OpenRouter, a model LM Studio or Ollama has on this PC, or one a hosted API lists on
  * the user's key, as *Choose models* shows or hides them, which also turns on any other
- * OpenRouter model. Picking one sets its effort, which can then be changed. Under it, where the
- * model runs, then `detail`. */
+ * OpenRouter model. Picking one sets its effort, which can then be changed. *Set as default*
+ * saves the model at its effort as the one both pickers start on, and the list marks it. Under
+ * it, where the model runs, then `detail`. */
 export function ModelPicker({
   model,
   onPick,
@@ -76,6 +89,7 @@ export function ModelPicker({
   detail?: ReactNode
 }) {
   const models = useSendModels()
+  const saved = useDefaultSendModel().data ?? null
   const turnsOff = useTurnsOff(model)
   const choices = models.data ?? []
   const [choosing, setChoosing] = useState(false)
@@ -91,6 +105,9 @@ export function ModelPicker({
     <SelectItem key={pickKey(choice.model)} value={pickKey(choice.model)}>
       <span className='min-w-0 flex-1 py-0.5 text-[12px] leading-4 whitespace-normal'>
         {choice.name}
+        {saved && pickKey(saved) === pickKey(choice.model) && (
+          <span className='text-muted-foreground'> · default</span>
+        )}
       </span>
     </SelectItem>
   )
@@ -103,6 +120,10 @@ export function ModelPicker({
           onValueChange={(picked) => {
             if (picked === CHOOSE) {
               setChoosing(true)
+              return
+            }
+            if (picked === SET_DEFAULT) {
+              void setDefaultModel(model)
               return
             }
             const choice = choices.find((listed) => pickKey(listed.model) === picked)
@@ -147,6 +168,9 @@ export function ModelPicker({
                 </SelectGroup>
               ))}
             <SelectSeparator />
+            {listed && !sameCall(model, saved) && (
+              <SelectItem value={SET_DEFAULT}>Set as default</SelectItem>
+            )}
             <SelectItem value={CHOOSE}>Choose models…</SelectItem>
           </SelectContent>
         </Select>

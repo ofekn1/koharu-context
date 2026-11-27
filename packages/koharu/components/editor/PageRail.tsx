@@ -25,6 +25,7 @@ import {
 import { useTranslation } from 'react-i18next'
 
 // Fork: dragging pages safely, ours (components/chapter).
+import { FIELDS } from '@/components/chapter/api'
 import { DropLine } from '@/components/chapter/LayerDrag'
 import { usePageDrag } from '@/components/chapter/PageDrag'
 import { useSendState } from '@/components/chapter/send'
@@ -111,6 +112,8 @@ export function PageRail() {
   const { importPages, importing } = useImportPages()
   const anchor = useRef<number | null>(null)
   const selectionRequest = useRef(0)
+  // Fork: the page `select` last asked the window for, until the window shows it.
+  const requestedPage = useRef<string | null>(null)
   const intentPrefetch = useRef<IntentPrefetchState | null>(null)
   const [query, setQuery] = useState('')
   const [renaming, setRenaming] = useState<PageSummary | null>(null)
@@ -194,6 +197,7 @@ export function PageRail() {
     const prepared = queryClient.getQueryData<CanvasPagePreparation>(preparedPageKey(page.id))
     const activated = showCanvasPage(page.id, previousProject?.revision ?? null)
     const request = ++selectionRequest.current
+    requestedPage.current = page.id
     const synchronize = () => {
       if (selectionRequest.current !== request) return
       if (activated && previousProject && prepared?.revision === previousProject.revision) {
@@ -213,6 +217,7 @@ export function PageRail() {
         })
         .catch(() => {
           if (selectionRequest.current !== request) return
+          requestedPage.current = null
           if (queryClient.getQueryData<ProjectInfo | null>(projectKey)?.active_page === page.id) {
             queryClient.setQueryData(projectKey, previousProject)
             queryClient.setQueryData(pageKey, previousPage)
@@ -233,21 +238,55 @@ export function PageRail() {
     if (event.altKey || event.ctrlKey || event.metaKey || event.shiftKey) return
     if (event.target !== pageList.current) return
     event.preventDefault()
-    const current = visiblePages.findIndex(({ page }) => page.id === active)
+    turn(event.key === 'ArrowDown' ? 1 : -1)
+  }
+
+  // Fork: one page on or back in the order the list shows, from ↑/↓ here and from the
+  // Previous page and Next page shortcuts anywhere outside a field or dialog. It steps from the
+  // page last asked for, so a held or quickly repeated key doesn't ask for the same page again
+  // before the window has answered.
+  const turn = (delta: 1 | -1) => {
+    const from = requestedPage.current ?? active
+    const current = visiblePages.findIndex(({ page }) => page.id === from)
     const next =
       current < 0
-        ? event.key === 'ArrowDown'
+        ? delta > 0
           ? 0
           : visiblePages.length - 1
-        : Math.min(
-            Math.max(current + (event.key === 'ArrowDown' ? 1 : -1), 0),
-            visiblePages.length - 1,
-          )
+        : Math.min(Math.max(current + delta, 0), visiblePages.length - 1)
     const item = visiblePages[next]
     if (!item || next === current) return
     select(item.index, false, false)
     pageVirtualizer.scrollToIndex(next)
   }
+  const latestTurn = useRef(turn)
+  latestTurn.current = turn
+  // The page asked for is shown once the window answers, and a page shown some other way
+  // (an undo, an agent) is where the next turn starts.
+  useEffect(() => {
+    if (requestedPage.current === active) requestedPage.current = null
+  }, [active])
+
+  useEffect(() => {
+    const down = (event: KeyboardEvent) => {
+      if (event.altKey || event.ctrlKey || event.metaKey || event.defaultPrevented) return
+      // A field, a control that takes PageUp/PageDown/Home/End itself, or a dialog over the page.
+      const target = event.target
+      if (
+        target instanceof HTMLElement &&
+        target.closest(`${FIELDS}, [role="dialog"], [role="alertdialog"]`)
+      )
+        return
+      const { shortcuts } = useKoharuStore.getState()
+      const key = event.key.toLowerCase()
+      const delta = key === shortcuts.next_page ? 1 : key === shortcuts.previous_page ? -1 : 0
+      if (!delta) return
+      event.preventDefault()
+      latestTurn.current(delta)
+    }
+    window.addEventListener('keydown', down)
+    return () => window.removeEventListener('keydown', down)
+  }, [])
 
   const prefetchOnIntent = (page: string) => {
     const project = queryClient.getQueryData<ProjectInfo | null>(projectKey)

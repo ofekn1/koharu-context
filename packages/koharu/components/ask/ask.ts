@@ -61,7 +61,11 @@ export function newAsk(chapter: string, layers: EntityId[], seriesText: boolean)
     open: {
       chapter,
       id: null,
-      setup: { lines: layers.map((layer) => ({ layer, rewrite: true })), series_text: seriesText },
+      setup: {
+        lines: layers.map((layer) => ({ layer, rewrite: true })),
+        series_text: seriesText,
+        page_image: false,
+      },
       turns: [],
     },
     error: null,
@@ -109,7 +113,20 @@ export function useAsks(enabled: boolean) {
   })
 }
 
-/** What the next question would cost. Free, as Send's estimate is; the question's few words don't
+/** Whether `model` reads images, and why not: the page switch is greyed out for one that doesn't.
+ * Free: OpenRouter's public list, or the server on this PC. */
+export function useReadsImages(model: SendModel) {
+  return useQuery({
+    queryKey: ['cfmt-reads-images', model.source, model.model],
+    queryFn: () => commands.sendModelReadsImages(model),
+    enabled: Boolean(model.model.trim()),
+    // Not for good: a server on this PC that didn't answer may have started since.
+    staleTime: 30_000,
+    retry: false,
+  })
+}
+
+/** What the next question would cost, and the page's share of it. Free, as Send's estimate is; the question's few words don't
  * change it enough to ask on every key, so it's asked again on what changes it: the model, the
  * setup and the thread. */
 export function useAskEstimate(model: SendModel, open: OpenAsk | null) {

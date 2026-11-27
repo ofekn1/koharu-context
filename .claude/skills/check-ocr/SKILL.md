@@ -15,7 +15,7 @@ You work in Koharu's window through its MCP server (the `koharu` tools). The use
 
 ## 2. Get a second reading of every line
 
-Read the whole chapter again with a second engine, one or a few pages per `read_with` call (at most 200 lines a call). Use the best engine that didn't read the chapter. Best first, as measured on a chapter checked by hand: `manga_ocr_ar`, `hayai_v2_7`, `manga_ocr`, `hayai`, `paddleocr_vl`, `baberu`. Start with `manga_ocr_ar`. If it read the lines, `read_with` refuses it, so take `hayai_v2_7`. The others are backups: on a line the two readings still leave unclear, read it again with the next engine down for a third opinion. The engine loads on the first call, which can take a minute. It stays loaded until you call `unload_engine`, and loading another engine unloads it.
+Read the whole chapter again with a second engine, one or a few pages per `read_with` call (at most 200 lines a call). Use the best engine that didn't read the chapter. Best first, as measured on a chapter checked by hand: `manga_ocr_ar`, `hayai_v2_7`, `manga_ocr`, `hayai`, `paddleocr_vl`, `baberu`. Start with `manga_ocr_ar`. If it read the lines, `read_with` refuses it, so take `hayai_v2_7`. The others are backups: on a line the two readings still leave unclear, read it again with the next engine down for a third opinion. The engine loads on the first call, which can take a minute. It stays loaded until you call `unload` (or `unload_engine` when Koharu's Pipeline tools are off, which frees this engine alone), and loading another engine unloads it.
 
 `read_with` writes nothing to the chapter. Each line comes back with its reading and whether it `agrees` with the line's Japanese.
 
@@ -52,7 +52,7 @@ A line that's already flagged with the same doubt needs no second flag: `flag_li
 ## 5. Finish
 
 - Call `find_suspect_lines` once more: it should list only what's still open, each line fixed, settled or flagged.
-- Call `unload_engine` to free the GPU.
+- Call `unload` to free the GPU: it unloads the second engine and Koharu's other models with it. If Koharu has no `unload` tool (its Pipeline tools are off), call `unload_engine`.
 - Write the user a summary:
   - how many lines you checked, fixed and flagged;
   - each fixed line, by page label and block number, with the old and new Japanese;

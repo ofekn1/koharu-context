@@ -591,6 +591,130 @@ describe('greenfield editor', () => {
     expect(selectPage).toHaveBeenCalledWith('page-2')
   })
 
+  it('turns the page with the Previous page and Next page shortcuts outside text fields', async () => {
+    installProject()
+    queryClient.setQueryData(pagesKey, [
+      ...(queryClient.getQueryData<PageSummary[]>(pagesKey) ?? []),
+      {
+        id: 'page-2',
+        label: 'Page 2',
+        size: { width: 1000, height: 1500 },
+        source_asset: null,
+        layer_count: 0,
+      },
+    ])
+    vi.spyOn(canvasRuntime, 'showCanvasPage').mockReturnValue(false)
+    const selectPage = vi.spyOn(commands, 'selectPage').mockReturnValue(new Promise(() => {}))
+    render(
+      <>
+        <PageRail />
+        <input aria-label='Note' />
+      </>,
+    )
+
+    fireEvent.keyDown(screen.getByRole('textbox', { name: 'Note' }), { key: 'PageDown' })
+    expect(selectPage).not.toHaveBeenCalled()
+
+    fireEvent.keyDown(window, { key: 'PageUp' })
+    expect(selectPage).not.toHaveBeenCalled()
+
+    fireEvent.keyDown(window, { key: 'PageDown' })
+    expect(selectPage).toHaveBeenLastCalledWith('page-2')
+
+    await act(async () => {
+      useKoharuStore.getState().setShortcut('previous_page', ',')
+      queryClient.setQueryData(pageKey, {
+        id: 'page-2',
+        label: 'Page 2',
+        size: { width: 1000, height: 1500 },
+        layers: [],
+        regions: [],
+      })
+      await new Promise((resolve) => setTimeout(resolve, 0))
+    })
+    selectPage.mockClear()
+    fireEvent.keyDown(window, { key: 'PageUp' })
+    expect(selectPage).not.toHaveBeenCalled()
+
+    fireEvent.keyDown(window, { key: ',' })
+    expect(selectPage).toHaveBeenLastCalledWith('page')
+  })
+
+  it('leaves the page keys to dialogs and controls, and steps on from a page still loading', () => {
+    installProject()
+    queryClient.setQueryData(pagesKey, [
+      ...(queryClient.getQueryData<PageSummary[]>(pagesKey) ?? []),
+      ...[2, 3].map((place) => ({
+        id: `page-${place}`,
+        label: `Page ${place}`,
+        size: { width: 1000, height: 1500 },
+        source_asset: null,
+        layer_count: 0,
+      })),
+    ])
+    vi.spyOn(canvasRuntime, 'showCanvasPage').mockReturnValue(false)
+    const selectPage = vi.spyOn(commands, 'selectPage').mockReturnValue(new Promise(() => {}))
+    render(
+      <>
+        <PageRail />
+        <select aria-label='Size'>
+          <option>1</option>
+        </select>
+        <div role='slider' tabIndex={0} aria-label='Zoom' aria-valuenow={1} />
+        <div role='alertdialog' aria-label='Delete this page?'>
+          <button type='button'>Cancel</button>
+        </div>
+      </>,
+    )
+
+    for (const target of [
+      screen.getByRole('combobox', { name: 'Size' }),
+      screen.getByRole('slider', { name: 'Zoom' }),
+      screen.getByRole('button', { name: 'Cancel' }),
+    ]) {
+      expect(fireEvent.keyDown(target, { key: 'PageDown' })).toBe(true)
+    }
+    expect(selectPage).not.toHaveBeenCalled()
+
+    // The window hasn't shown page 2 yet when the key comes again.
+    fireEvent.keyDown(window, { key: 'PageDown' })
+    fireEvent.keyDown(window, { key: 'PageDown' })
+    expect(selectPage.mock.calls.map(([page]) => page)).toEqual(['page-2', 'page-3'])
+  })
+
+  it('records the key pressed for a shortcut, and leaves Space, Tab and Escape alone', () => {
+    installProject()
+    useKoharuStore.setState({ settingsOpen: true })
+    render(
+      <ThemeProvider attribute='class'>
+        <SettingsPage />
+      </ThemeProvider>,
+    )
+
+    fireEvent.click(screen.getByRole('button', { name: 'Shortcuts' }))
+    const next = screen.getByRole('textbox', { name: 'Next page shortcut' })
+    expect(next).toHaveValue('PgDn')
+
+    expect(fireEvent.keyDown(next, { key: 'End' })).toBe(false)
+    expect(next).toHaveValue('End')
+    expect(useKoharuStore.getState().shortcuts.next_page).toBe('end')
+
+    for (const key of [' ', 'Tab', 'Escape', 'Enter']) {
+      expect(fireEvent.keyDown(next, { key })).toBe(true)
+    }
+    expect(next).toHaveValue('End')
+
+    fireEvent.keyDown(next, { key: 'Backspace' })
+    expect(next).toHaveValue('')
+    fireEvent.keyDown(next, { key: 'PageUp' })
+    expect(next).toHaveValue('PgUp')
+    fireEvent.keyDown(next, { key: 'Delete' })
+    expect(next).toHaveValue('')
+    fireEvent.keyDown(next, { key: 'N' })
+    expect(next).toHaveValue('N')
+    expect(useKoharuStore.getState().shortcuts.next_page).toBe('n')
+  })
+
   it('prefetches an inactive page on pointer intent and caches its preparation', async () => {
     installProject()
     const page = {
@@ -1859,5 +1983,83 @@ describe('greenfield editor', () => {
     expect(screen.getAllByRole('progressbar')).toHaveLength(1)
     expect(screen.queryByText('one.ttf')).not.toBeInTheDocument()
     expect(screen.queryByText('two.ttf')).not.toBeInTheDocument()
+  })
+})
+
+describe('fonts per tag in the Inspector', () => {
+  const series = {
+    dialogue: { font: 'CCWildWords' },
+    thought: { font: 'Anime Ace 3 BB', style: 'italic' as const },
+  }
+
+  function chapterFonts(own: boolean, copy: typeof series | null = series) {
+    vi.spyOn(commands, 'getChapterFonts').mockResolvedValue({
+      chapter: {
+        copy,
+        blocks: [
+          {
+            layer: 'element',
+            page: 'page',
+            page_number: 1,
+            block_type: 'thought',
+            own: own ? { font: 'Noto Sans', weight: 400, style: 'normal' } : null,
+          },
+        ],
+        most_common: own ? 'Noto Sans' : null,
+        hand_set: own && copy ? ['element'] : [],
+      },
+      series: { series: 'test-series', title: 'Test series', chapter: 'ch01', fonts: series },
+    })
+  }
+
+  function withoutFont() {
+    queryClient.setQueryData(pageKey, (page: { layers: Layer[] }) => ({
+      ...page,
+      layers: page.layers.map((layer) =>
+        layer.type === 'text'
+          ? { ...layer, typography: { ...layer.typography, preferred_font: null } }
+          : layer,
+      ),
+    }))
+  }
+
+  it("shows a block with no font of its own in its tag's font", async () => {
+    installProject()
+    withoutFont()
+    chapterFonts(false)
+    render(<Inspector />)
+    expect(await screen.findByTestId('tag-font-note')).toHaveTextContent("Thought's font")
+    expect(screen.getByTestId('type-font-picker')).toHaveTextContent('Anime Ace 3 BB')
+  })
+
+  it("puts a block with its own font back on its tag's", async () => {
+    const user = userEvent.setup()
+    installProject()
+    chapterFonts(true)
+    const setTypography = vi.spyOn(commands, 'setTypography').mockResolvedValue(null)
+    render(<Inspector />)
+    expect(await screen.findByTestId('own-font-note')).toHaveTextContent('Anime Ace 3 BB')
+    await user.click(screen.getByRole('button', { name: "Use Thought's" }))
+    await waitFor(() =>
+      expect(setTypography).toHaveBeenCalledWith([
+        expect.objectContaining({
+          layer: 'element',
+          typography: expect.objectContaining({ preferred_font: null, font_weight: null }),
+        }),
+      ]),
+    )
+  })
+
+  it('offers to apply the series fonts to a chapter made before them, and changes nothing by itself', async () => {
+    installProject()
+    useKoharuStore.setState({ selectedLayers: [] })
+    chapterFonts(true, null)
+    const apply = vi.spyOn(commands, 'applySeriesFonts').mockResolvedValue(null)
+    render(<Inspector />)
+    expect(
+      await screen.findByRole('button', { name: "Apply the series' fonts…" }),
+    ).toBeInTheDocument()
+    expect(screen.getByTestId('chapter-fonts')).toHaveTextContent('before the series had fonts')
+    expect(apply).not.toHaveBeenCalled()
   })
 })

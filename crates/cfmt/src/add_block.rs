@@ -78,8 +78,8 @@ pub enum Clean {
 pub enum Cleaning {
     /// Cleaned now: the page already has its cleanup.
     Now,
-    /// In the page's removal mask, for its Inpaint. Cleaning it first would leave a cleanup on the
-    /// page, and Inpaint skips a page that has one, so the rest of the page would never be cleaned.
+    /// In the page's removal mask, for its Inpaint, which cleans it with the rest of the page's
+    /// Japanese in one run.
     AtInpaint,
     No,
 }

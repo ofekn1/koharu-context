@@ -98,7 +98,7 @@ impl Pipeline {
         committer: &mut dyn Committer,
     ) -> std::result::Result<Report, PipelineError> {
         let _execution = self.execution.lock().await;
-        Execution::new(
+        let report = Execution::new(
             self.current.load_full(),
             self.resources.clone(),
             snapshot,
@@ -106,6 +106,11 @@ impl Pipeline {
             committer,
         )?
         .run()
-        .await
+        .await;
+        // Fork, after upstream c60ea084: libtorch's cache grows page by page, as pages need
+        // different sizes, and the GPU counts it as used until it's emptied. Runs are serialized
+        // by `execution`, so this one was the last.
+        koharu_ml::torch::Cuda::empty_cache();
+        report
     }
 }

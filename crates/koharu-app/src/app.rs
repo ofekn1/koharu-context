@@ -68,16 +68,24 @@ pub(crate) async fn initialize(handle: AppHandle<CefRuntime>) -> Result<()> {
 pub fn run(context: tauri::Context<CefRuntime>) -> Result<()> {
     // Fork: no background calls from Chromium to Google. Koharu only loads its own pages
     // from localhost, so Chromium resolves no other host, except spell-check dictionaries.
+    // With the Gallery on, it resolves every host, as the gallery's sign-in windows load the
+    // sites' own pages; the main window still loads only Koharu's. Chromium reads this only
+    // here, so a switch turned on reaches the sites from the next start.
+    let gallery = crate::gallery::Settings::load()
+        .inspect_err(|error| tracing::warn!("the Gallery switch didn't load: {error:#}"))
+        .is_ok_and(|settings| settings.on);
     let cef = Cef::default()
         .component_updates(false)
         .safe_browsing(false)
-        .command_line_args([
-            ("--disable-background-networking", None),
-            (
-                "--host-resolver-rules",
-                Some("MAP * ~NOTFOUND, EXCLUDE localhost, EXCLUDE *.localhost, EXCLUDE *.gvt1.com"),
-            ),
-        ]);
+        .command_line_args([("--disable-background-networking", None::<&str>)]);
+    let cef = if gallery {
+        cef
+    } else {
+        cef.command_line_args([(
+            "--host-resolver-rules",
+            Some("MAP * ~NOTFOUND, EXCLUDE localhost, EXCLUDE *.localhost, EXCLUDE *.gvt1.com"),
+        )])
+    };
     // Fork: a release build pins `devtools.remote_debugging.allowed` off in the CEF profile it
     // shares with debug builds, and the runtime never sets it back, so a debug build after an
     // installed one got no server on 4000. Debug builds set it on themselves.
@@ -117,6 +125,8 @@ pub fn run(context: tauri::Context<CefRuntime>) -> Result<()> {
         }))
         .plugin(
             tauri_plugin_window_state::Builder::default()
+                // Fork: the gallery's sign-in windows open anew each time.
+                .with_filter(|label| label == "main")
                 .with_state_flags(
                     tauri_plugin_window_state::StateFlags::SIZE
                         | tauri_plugin_window_state::StateFlags::POSITION
@@ -170,6 +180,8 @@ pub fn run(context: tauri::Context<CefRuntime>) -> Result<()> {
             application.manage(crate::commands::mcp::McpServer::new(handle.clone()));
             // Fork: the second OCR engine its `read_with` loads.
             application.manage(crate::commands::second_reading::SecondReading::default());
+            // Fork: the gallery, with the switch as Chromium read it.
+            application.manage(crate::gallery::Gallery::new(handle.clone(), gallery)?);
             let mcp_handle = handle.clone();
             drop(tauri::async_runtime::spawn(async move {
                 let server = mcp_handle.state::<crate::commands::mcp::McpServer>();

@@ -20,6 +20,7 @@ import {
   isBrushTool,
   MAX_BRUSH_DIAMETER,
   MIN_BRUSH_DIAMETER,
+  shortcutLabel,
   useKoharuStore,
   type CanvasTool,
 } from '@/lib/store'
@@ -87,7 +88,7 @@ export function ToolBar() {
               </TooltipTrigger>
               <TooltipContent side='right'>
                 {t(`tools.${tool}`)}
-                <span className='ml-2 opacity-60'>{shortcuts[tool].toUpperCase()}</span>
+                <span className='ml-2 opacity-60'>{shortcutLabel(shortcuts[tool])}</span>
                 {/* Fork: what Remove's red overlay means. */}
                 {tool === 'remove' && (
                   <span className='mt-1 block max-w-56 opacity-80'>{t('tools.removeHint')}</span>

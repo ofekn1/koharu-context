@@ -25,6 +25,8 @@ import { chapterTagsKey, useChapterView } from './api'
 export const chapterSendKey = ['cfmt-chapter-send'] as const
 const estimateKey = ['cfmt-send-estimate'] as const
 const modelsKey = ['cfmt-send-models'] as const
+// Under the models' key, so showing or hiding a model, which can clear the default, asks again.
+const defaultModelKey = [...modelsKey, 'default'] as const
 const switchesKey = ['cfmt-send-model-switches'] as const
 export const spendKey = ['cfmt-openrouter-spend'] as const
 const planKey = ['cfmt-write-plan'] as const
@@ -85,6 +87,28 @@ export function useSendModels() {
     staleTime: 0,
     retry: false,
   })
+}
+
+/** The model the picker starts on in Send and Ask, saved with *Set as default*, while the picker
+ * shows it; null starts on Send's own. */
+export function useDefaultSendModel() {
+  return useQuery({
+    queryKey: defaultModelKey,
+    queryFn: () => commands.getDefaultSendModel(),
+    staleTime: 0,
+    retry: false,
+  })
+}
+
+/** Saves `model`, with its effort, as the one the picker starts on; a failed save `call` reports. */
+export async function setDefaultModel(model: SendModel): Promise<void> {
+  try {
+    await call(commands.setDefaultSendModel, model)
+  } catch {
+    // Reported by `call`; the default stays as it was.
+  } finally {
+    await queryClient.invalidateQueries({ queryKey: defaultModelKey })
+  }
 }
 
 /** Every model the picker could show, each with whether it does, while *Choose models* is open.

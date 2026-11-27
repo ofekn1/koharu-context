@@ -269,7 +269,11 @@ fn fill(points: &[Point]) -> f64 {
         (right, bottom) = (right.max(point.x), bottom.max(point.y));
     }
     let bounds = (right - left) * (bottom - top);
-    if bounds > 0.0 { twice.abs() / 2.0 / bounds } else { 0.0 }
+    if bounds > 0.0 {
+        twice.abs() / 2.0 / bounds
+    } else {
+        0.0
+    }
 }
 
 /// Every page's text blocks, in reading order: the pages in order, and each page's text layers in

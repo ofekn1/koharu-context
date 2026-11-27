@@ -8,7 +8,9 @@ Koharu is Copyright (c) 2025-2026 Mayo Takanashi and Koharu contributors,
 licensed under MIT OR Apache-2.0 (LICENSE-MIT, LICENSE-APACHE). Its copyright
 notices are kept unchanged. crates/koharu-torch comes from tch-rs
 (https://github.com/LaurentMazare/tch-rs) by way of Koharu and keeps its own
-license files.
+license files. crates/koharu-extensions is a copy of Koharu's site readers
+(https://github.com/koharu-rs/extensions, commit 814d904), without Kindle JP,
+and keeps its own license files.
 
 The fork's own changes are licensed the same way, under MIT OR Apache-2.0, at
 your option.
@@ -26,6 +28,10 @@ The fork translates a whole chapter at once, with the series as context:
 - The Chapter tab in place of upstream's Agent tab: review the lines, send the
   whole chapter to one model with the glossary, and write the result onto the
   text blocks.
+- Ask, a chat with a model about a few lines, which can also show it the page.
+- Series fonts, one for each kind of line, which each chapter keeps a copy of.
+- The Gallery, off by default, to start a series from a manga site and add its
+  chapters.
 - Chapter history with undo and redo that survive a restart.
 - The Read tool, find and replace, script export and import, and lettering
   checks.

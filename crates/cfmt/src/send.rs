@@ -130,9 +130,18 @@ pub struct ShownModels {
     /// Models turned off, by [`SendModel::id`]: Send's preselected ones, and ones a server or the
     /// user's key lists.
     pub hidden: BTreeSet<String>,
+    /// The model, with its effort, that the picker starts on in Send and Ask alike, set with its
+    /// *Set as default*; None starts on Send's own. Hiding it clears it, so the picker never
+    /// starts on a model it doesn't show.
+    pub default: Option<SendModel>,
 }
 
 impl ShownModels {
+    /// The default, while the picker shows it.
+    pub fn default_model(&self) -> Option<&SendModel> {
+        self.default.as_ref().filter(|model| self.shows(model))
+    }
+
     pub fn shows(&self, model: &SendModel) -> bool {
         if self.hidden.contains(&model.id()) {
             return false;
@@ -142,8 +151,16 @@ impl ShownModels {
             || self.added.contains(&model.model)
     }
 
-    /// Shows or hides `model`, whatever its effort.
+    /// Shows or hides `model`, whatever its effort. Hiding the default clears it.
     pub fn set(&mut self, model: &SendModel, shown: bool) {
+        if !shown
+            && self
+                .default
+                .as_ref()
+                .is_some_and(|default| default.id() == model.id())
+        {
+            self.default = None;
+        }
         if model.source == Source::OpenRouter && !SendModel::preselected(&model.model) {
             if shown {
                 self.added.insert(model.model.clone());
@@ -1019,6 +1036,32 @@ pub(crate) mod tests {
         );
     }
 
+    #[test]
+    fn hiding_the_default_clears_it_and_a_file_without_one_loads() {
+        let local = SendModel {
+            source: Source::LmStudio,
+            model: "qwen3.8-27b".to_owned(),
+            effort: Some("low".to_owned()),
+        };
+        let mut shown: ShownModels =
+            serde_json::from_str(r#"{"added":[],"hidden":["lmstudio/qwen3.8-27b"]}"#).unwrap();
+        assert_eq!(shown.default, None);
+
+        shown.default = Some(local.clone());
+        // Hidden, it isn't a default the picker can start on.
+        assert_eq!(shown.default_model(), None);
+        shown.set(&local, true);
+        assert_eq!(shown.default_model(), Some(&local));
+
+        // Hidden from any effort, it goes.
+        let any_effort = SendModel {
+            effort: None,
+            ..local.clone()
+        };
+        shown.set(&any_effort, false);
+        assert_eq!(shown.default, None);
+    }
+
     /// A model that gives back its replies in turn; an `Err` stands for what retrying can't fix.
     pub(crate) struct Replies(pub(crate) VecDeque<Result<String>>, pub(crate) usize);
 
@@ -1045,6 +1088,7 @@ pub(crate) mod tests {
             parameters: None,
             open_weights: false,
             turns_off: false,
+            input_modalities: None,
         }
     }
 
@@ -1371,7 +1415,10 @@ pub(crate) mod tests {
     fn stage_1_is_kept_once_and_only_before_a_run_is_written() {
         let folder = tempfile::tempdir().unwrap();
         let runs = Runs::new(folder.path());
-        let mut blocks = vec![block(1, "トモ！", Some("Tomo!")), block(1, "はい", Some(""))];
+        let mut blocks = vec![
+            block(1, "トモ！", Some("Tomo!")),
+            block(1, "はい", Some("")),
+        ];
         let mut off = block(1, "OK", Some("OK"));
         off.tags.translate = false;
         blocks.push(off);

@@ -120,6 +120,10 @@ pub(super) enum Kind {
     Read,
     /// Opens a chapter: it changes what the user sees, not a chapter, so read-only allows it.
     Opens,
+    /// Frees memory: it changes no chapter, so read-only allows it and it takes no reason for a
+    /// chapter's history, but it isn't marked read-only, since it unloads the user's model in LM
+    /// Studio or Ollama too.
+    Frees,
     Change,
     /// A change that deletes (the user's call: kept, marked so a harness asks first).
     Destroys,
@@ -479,7 +483,9 @@ impl Koharu {
         let before = revision(handle).await;
         let outcome = match definition.group {
             Group::Chapters => chapters::call(handle, &self.shared.host, name, arguments).await,
-            Group::Pipeline => pipeline::call(handle, arguments, &control, context, &cause).await,
+            Group::Pipeline => {
+                pipeline::call(handle, name, arguments, &control, context, &cause).await
+            }
             Group::Checks => checks::call(handle, name, arguments, &control, &cause).await,
             Group::Tags => tags::call(handle, name, arguments, &cause).await,
             Group::PageEditing => {
@@ -599,8 +605,12 @@ fn tool(definition: Definition) -> Tool {
     schema.remove("$schema");
     schema.remove("title");
     schema.entry("type").or_insert_with(|| json!("object"));
+    // schemars leaves `properties` out of a struct with no fields, and LM Studio refuses a whole
+    // request when one of its tools has none. Upstream 432fbb98 adds it to its agent's `NoArgs`;
+    // here every tool's schema passes through this function, so it's added once for all of them.
+    let properties = schema.entry("properties").or_insert_with(|| json!({}));
     if definition.kind.changes()
-        && let Value::Object(properties) = schema.entry("properties").or_insert_with(|| json!({}))
+        && let Value::Object(properties) = properties
     {
         properties.insert(
             "reason".to_owned(),
@@ -608,7 +618,7 @@ fn tool(definition: Definition) -> Tool {
         );
     }
     let annotations = ToolAnnotations::new()
-        .read_only(!definition.kind.changes() && definition.kind != Kind::Opens)
+        .read_only(definition.kind == Kind::Read)
         .destructive(definition.kind == Kind::Destroys);
     Tool::new(definition.name, definition.description, schema).annotate(annotations)
 }
@@ -667,4 +677,64 @@ pub(crate) async fn new_mcp_token(
     }
     server.apply().await?;
     get_mcp_status(server).await
+}
+
+#[cfg(test)]
+mod tests {
+    use serde_json::json;
+
+    use super::{McpSettings, chapters, checks, pipeline, tags, tool};
+
+    #[test]
+    fn every_tool_lists_properties() {
+        let tools: Vec<_> = chapters::definitions()
+            .into_iter()
+            .chain(pipeline::definitions())
+            .chain(checks::definitions())
+            .chain(tags::definitions())
+            .map(tool)
+            .collect();
+        for tool in &tools {
+            assert!(
+                tool.input_schema
+                    .get("properties")
+                    .is_some_and(|properties| properties.is_object()),
+                "{}: {:?}",
+                tool.name,
+                tool.input_schema
+            );
+        }
+        for name in [
+            "list_series",
+            "read_send_warnings",
+            "inspect_project",
+            "unload_engine",
+            "unload",
+        ] {
+            let tool = tools
+                .iter()
+                .find(|tool| tool.name == name)
+                .expect("the tool is listed");
+            assert_eq!(
+                tool.input_schema.get("properties"),
+                Some(&json!({})),
+                "{name}"
+            );
+        }
+    }
+
+    #[test]
+    fn read_only_allows_unload_without_calling_it_read_only() {
+        let settings = McpSettings {
+            read_only: true,
+            ..McpSettings::default()
+        };
+        let unload = pipeline::definitions()
+            .into_iter()
+            .find(|definition| definition.name == "unload")
+            .expect("the tool is defined");
+        assert!(settings.allows(&unload));
+        let annotations = tool(unload).annotations.expect("annotated");
+        assert_eq!(annotations.read_only_hint, Some(false));
+    }
 }

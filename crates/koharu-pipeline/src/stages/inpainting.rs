@@ -18,8 +18,8 @@ use koharu_ml::{
     rorem_mixed::{DEFAULT_NEGATIVE_PROMPT, DEFAULT_PROMPT, RoremMixed, RoremMixedOptions},
 };
 use koharu_scene::{
-    AssetInput, AssetMetadata, AssetRole, At, BubbleRegion, EntityOrigin, Geometry, Origin,
-    RasterLayer, RasterLayerKind, Region, RegionSpec,
+    AssetInput, AssetMetadata, AssetRole, At, BubbleRegion, EntityId, EntityOrigin, Geometry,
+    Origin, RasterLayer, RasterLayerKind, Region, RegionSpec,
 };
 use serde::{Deserialize, Serialize};
 use specta::Type;
@@ -102,22 +102,14 @@ impl StageProcessor for Processor {
         }
     }
 
-    fn skip(&self, input: &StageInput) -> Result<bool> {
-        if input.inpainting_mask.is_some() {
-            return Ok(false);
-        }
-        let source = AssetRole::new("source")?;
-        for entity in input.scene.children(input.page)? {
-            if input
-                .scene
-                .component::<RasterLayer>(entity)?
-                .is_some_and(|layer| layer.kind == RasterLayerKind::Cleanup)
-                && input.scene.asset(entity, &source)?.is_some()
-            {
-                return Ok(true);
-            }
-        }
-        Ok(false)
+    // Upstream skips a page that has any cleanup, so a rerun doesn't redo cleaned pages. The fork
+    // skips by pixels instead: a page is done once its Cleanup layer covers its whole mask, so a
+    // small Remove stroke doesn't leave the rest of the page's text on the art, and a rerun still
+    // loads no model for a cleaned page.
+    async fn skip(&self, input: &StageInput) -> Result<bool> {
+        Ok(masks(input)
+            .await?
+            .is_none_or(|masks| fills_nothing(&masks.mask)))
     }
 
     fn unload(&self) -> bool {
@@ -176,11 +168,10 @@ impl Model {
 
     async fn run(&self, input: StageInput) -> Result<koharu_scene::Patch> {
         let mut prepared = prepare(&input).await?;
-        if prepared.mask.as_raw().iter().all(|value| *value == 0) {
+        if fills_nothing(&prepared.mask) {
             return finish(input.scene.edit());
         }
         let mask = prepared.mask.clone();
-        let original = prepared.original.clone();
         let cleanup = prepared.cleanup.take();
         let cleanup_entity = prepared.cleanup_entity;
         let (model_name, image) = match self {
@@ -287,85 +278,103 @@ impl Model {
                 )
             }
         };
-        let page = input.page;
-        let manual = input.inpainting_mask.is_some();
-        let mut edit = if manual {
-            input.scene.edit()
-        } else {
-            input.scene.edit_as(generation(PRODUCER, model_name)?)
-        };
-        edit.observe_assets(page)?;
-        if let Some(entity) = cleanup_entity {
-            edit.observe::<RasterLayer>(entity)?;
-            edit.observe_assets(entity)?;
-        }
-        let image = image.to_rgba8();
-        if image.dimensions() != original.dimensions() || image.dimensions() != mask.dimensions() {
-            bail!("inpainted image dimensions do not match page {page}");
-        }
-        let mut overlay = if manual {
-            cleanup.unwrap_or_else(|| RgbaImage::new(image.width(), image.height()))
-        } else {
-            RgbaImage::new(image.width(), image.height())
-        };
-        for (x, y, target) in overlay.enumerate_pixels_mut() {
-            if mask.get_pixel(x, y)[0] < 127 {
-                continue;
-            }
-            let generated = image.get_pixel(x, y);
-            // Keep the complete cleanup mask opaque. Transparent texels next to
-            // edited pixels let linear canvas sampling reveal the artwork below.
-            *target = Rgba([generated[0], generated[1], generated[2], 255]);
-        }
-        let mut bytes = Cursor::new(Vec::new());
-        let width = overlay.width();
-        let height = overlay.height();
-        DynamicImage::ImageRgba8(overlay).write_to(&mut bytes, ImageFormat::Png)?;
-        let cleanup_entity = if let Some(entity) = cleanup_entity {
-            if manual {
-                let mut layer = input
-                    .scene
-                    .component::<RasterLayer>(entity)?
-                    .context("cleanup entity has no raster layer component")?;
-                let generated = layer.origin != Origin::User
-                    || input
-                        .scene
-                        .component::<EntityOrigin>(entity)?
-                        .is_some_and(|origin| origin.origin != Origin::User);
-                if generated {
-                    edit.promote_entity_to_user(entity)?;
-                    layer.origin = Origin::User;
-                    edit.set(entity, &layer)?;
-                }
-            }
-            entity
-        } else {
-            let entity = edit.add_entity(page, At::Start)?;
-            edit.set(
-                entity,
-                &RasterLayer {
-                    origin: Origin::User,
-                    name: "Cleanup".to_owned(),
-                    kind: RasterLayerKind::Cleanup,
-                },
-            )?;
-            entity
-        };
-        edit.set_asset(
-            cleanup_entity,
-            &AssetRole::new("source")?,
-            AssetInput::new(
-                Arc::<[u8]>::from(bytes.into_inner()),
-                "image/png",
-                AssetMetadata {
-                    width: Some(width),
-                    height: Some(height),
-                    attributes: BTreeMap::new(),
-                },
-            ),
-        )?;
-        finish(edit)
+        cleanup_patch(&input, model_name, cleanup_entity, cleanup, &mask, &image)
     }
+}
+
+/// The patch that puts the model's fill in the page's Cleanup layer inside the mask, over what the
+/// layer already holds.
+fn cleanup_patch(
+    input: &StageInput,
+    model_name: &str,
+    cleanup_entity: Option<EntityId>,
+    cleanup: Option<RgbaImage>,
+    mask: &GrayImage,
+    image: &DynamicImage,
+) -> Result<koharu_scene::Patch> {
+    let page = input.page;
+    // The pipeline can't overwrite what the user owns, so filling around the user's own
+    // cleanup is written as the user, as a manual Inpaint is.
+    let as_user = input.inpainting_mask.is_some()
+        || match cleanup_entity {
+            Some(entity) => input
+                .scene
+                .asset(entity, &AssetRole::new("source")?)?
+                .is_some_and(|asset| asset.origin == Origin::User),
+            None => false,
+        };
+    let mut edit = if as_user {
+        input.scene.edit()
+    } else {
+        input.scene.edit_as(generation(PRODUCER, model_name)?)
+    };
+    edit.observe_assets(page)?;
+    if let Some(entity) = cleanup_entity {
+        edit.observe::<RasterLayer>(entity)?;
+        edit.observe_assets(entity)?;
+    }
+    let image = image.to_rgba8();
+    if image.dimensions() != mask.dimensions() {
+        bail!("inpainted image dimensions do not match page {page}");
+    }
+    let mut overlay = cleanup.unwrap_or_else(|| RgbaImage::new(image.width(), image.height()));
+    for (x, y, target) in overlay.enumerate_pixels_mut() {
+        if mask.get_pixel(x, y)[0] < 127 {
+            continue;
+        }
+        let generated = image.get_pixel(x, y);
+        // Keep the complete cleanup mask opaque. Transparent texels next to
+        // edited pixels let linear canvas sampling reveal the artwork below.
+        *target = Rgba([generated[0], generated[1], generated[2], 255]);
+    }
+    let mut bytes = Cursor::new(Vec::new());
+    let width = overlay.width();
+    let height = overlay.height();
+    DynamicImage::ImageRgba8(overlay).write_to(&mut bytes, ImageFormat::Png)?;
+    let cleanup_entity = if let Some(entity) = cleanup_entity {
+        if as_user {
+            let mut layer = input
+                .scene
+                .component::<RasterLayer>(entity)?
+                .context("cleanup entity has no raster layer component")?;
+            let generated = layer.origin != Origin::User
+                || input
+                    .scene
+                    .component::<EntityOrigin>(entity)?
+                    .is_some_and(|origin| origin.origin != Origin::User);
+            if generated {
+                edit.promote_entity_to_user(entity)?;
+                layer.origin = Origin::User;
+                edit.set(entity, &layer)?;
+            }
+        }
+        entity
+    } else {
+        let entity = edit.add_entity(page, At::Start)?;
+        edit.set(
+            entity,
+            &RasterLayer {
+                origin: Origin::User,
+                name: "Cleanup".to_owned(),
+                kind: RasterLayerKind::Cleanup,
+            },
+        )?;
+        entity
+    };
+    edit.set_asset(
+        cleanup_entity,
+        &AssetRole::new("source")?,
+        AssetInput::new(
+            Arc::<[u8]>::from(bytes.into_inner()),
+            "image/png",
+            AssetMetadata {
+                width: Some(width),
+                height: Some(height),
+                attributes: BTreeMap::new(),
+            },
+        ),
+    )?;
+    finish(edit)
 }
 
 #[derive(Clone, Debug)]
@@ -419,12 +428,117 @@ fn flat_fill_regions(input: &StageInput, width: u32, height: u32) -> Result<Vec<
 
 struct InpaintInput {
     image: Arc<DynamicImage>,
-    original: Arc<DynamicImage>,
-    cleanup_entity: Option<koharu_scene::EntityId>,
+    cleanup_entity: Option<EntityId>,
     cleanup: Option<RgbaImage>,
     mask: GrayImage,
     text_mask: GrayImage,
     flat_fill_regions: Vec<FlatFillRegion>,
+}
+
+/// What Inpaint fills, and the text inside it.
+struct Masks {
+    mask: GrayImage,
+    text_mask: GrayImage,
+}
+
+/// Whether a mask has no pixel to fill: everything that reads a mask counts 127 and up as masked.
+fn fills_nothing(mask: &GrayImage) -> bool {
+    mask.as_raw().iter().all(|value| *value < 127)
+}
+
+fn cleanup_entity(input: &StageInput) -> Result<Option<EntityId>> {
+    for entity in input.scene.children(input.page)? {
+        if input
+            .scene
+            .component::<RasterLayer>(entity)?
+            .is_some_and(|layer| layer.kind == RasterLayerKind::Cleanup)
+        {
+            return Ok(Some(entity));
+        }
+    }
+    Ok(None)
+}
+
+/// What Inpaint fills, cut to the stage's region: the manual mask as it is, or the page's text and
+/// COO masks less what its Cleanup layer already covers. Automatic Inpaint fills only the text the
+/// layer leaves, so strokes the user made by hand stay as they are; a manual mask is what the user
+/// asked to redo, covered or not. `None` when there's no mask, so a page with no text decodes no
+/// image. It reads neither the page's art nor its bubbles, so the skip check stays cheap.
+async fn masks(input: &StageInput) -> Result<Option<Masks>> {
+    let page = input.page;
+    let mut masks = None;
+    if let Some(transient) = &input.inpainting_mask {
+        let mask = image::load_from_memory(&transient.png)?.to_luma8();
+        let text_mask = GrayImage::new(mask.width(), mask.height());
+        masks = Some(Masks { mask, text_mask });
+    } else {
+        for role in ["text-mask", "coo-mask"] {
+            let Some(image) = input.images.get(&input.scene, page, role).await? else {
+                continue;
+            };
+            let layer = image.to_luma8();
+            match masks.as_mut() {
+                None => {
+                    let text_mask = if role == "text-mask" {
+                        layer.clone()
+                    } else {
+                        GrayImage::new(layer.width(), layer.height())
+                    };
+                    masks = Some(Masks {
+                        mask: layer,
+                        text_mask,
+                    });
+                }
+                Some(Masks { mask, .. }) => {
+                    ensure!(
+                        layer.dimensions() == mask.dimensions(),
+                        "{role} dimensions do not match page {page}"
+                    );
+                    for (target, source) in mask.iter_mut().zip(layer.as_raw()) {
+                        *target = (*target).max(*source);
+                    }
+                }
+            }
+        }
+        if let Some(Masks { mask, text_mask }) = masks.as_mut()
+            && let Some(entity) = cleanup_entity(input)?
+            && let Some(cleanup) = input.images.get(&input.scene, entity, "source").await?
+        {
+            ensure!(
+                cleanup.dimensions() == mask.dimensions(),
+                "cleanup layer dimensions do not match page {page}"
+            );
+            let cleanup = match cleanup.as_rgba8() {
+                Some(cleanup) => std::borrow::Cow::Borrowed(cleanup),
+                None => std::borrow::Cow::Owned(cleanup.to_rgba8()),
+            };
+            for ((target, text), pixel) in mask
+                .iter_mut()
+                .zip(text_mask.iter_mut())
+                .zip(cleanup.pixels())
+            {
+                if pixel[3] == u8::MAX {
+                    *target = 0;
+                    *text = 0;
+                }
+            }
+        }
+    }
+    if let Some(Masks { mask, text_mask }) = masks.as_mut()
+        && let Some(bounds) = input.region
+    {
+        for (x, y, pixel) in mask.enumerate_pixels_mut() {
+            if f64::from(x + 1) <= bounds.x
+                || f64::from(y + 1) <= bounds.y
+                || f64::from(x) >= bounds.x + bounds.width
+                || f64::from(y) >= bounds.y + bounds.height
+            {
+                *pixel = Luma([0]);
+                text_mask.put_pixel(x, y, Luma([0]));
+            }
+        }
+    }
+    Ok(masks)
 }
 
 async fn prepare(input: &StageInput) -> Result<InpaintInput> {
@@ -434,14 +548,7 @@ async fn prepare(input: &StageInput) -> Result<InpaintInput> {
         .get(&input.scene, page, "source")
         .await?
         .ok_or_else(|| anyhow!("page {page} has no source image"))?;
-    let cleanup_entity = input.scene.children(page)?.find(|entity| {
-        input
-            .scene
-            .component::<RasterLayer>(*entity)
-            .ok()
-            .flatten()
-            .is_some_and(|layer| layer.kind == RasterLayerKind::Cleanup)
-    });
+    let cleanup_entity = cleanup_entity(input)?;
     let cleanup = if let Some(entity) = cleanup_entity {
         input
             .images
@@ -457,57 +564,29 @@ async fn prepare(input: &StageInput) -> Result<InpaintInput> {
     {
         bail!("cleanup layer dimensions do not match page {page}");
     }
-    let source = if input.inpainting_mask.is_some() {
-        if let Some(cleanup) = cleanup.as_ref() {
-            let mut composite = original.to_rgba8();
-            image::imageops::overlay(&mut composite, cleanup, 0, 0);
-            Arc::new(DynamicImage::ImageRgba8(composite))
-        } else {
-            original.clone()
-        }
+    let source = if let Some(cleanup) = cleanup.as_ref() {
+        let mut composite = original.to_rgba8();
+        image::imageops::overlay(&mut composite, cleanup, 0, 0);
+        Arc::new(DynamicImage::ImageRgba8(composite))
     } else {
-        original.clone()
+        original
     };
-    let mut mask = GrayImage::new(source.width(), source.height());
-    let mut text_mask = GrayImage::new(source.width(), source.height());
-    if let Some(transient) = &input.inpainting_mask {
-        let layer = image::load_from_memory(&transient.png)?.to_luma8();
-        if layer.dimensions() != mask.dimensions() {
-            bail!("inpainting mask dimensions do not match page {page}");
+    let Masks { mask, text_mask } = match masks(input).await? {
+        Some(masks) => {
+            ensure!(
+                masks.mask.dimensions() == source.dimensions(),
+                "inpainting mask dimensions do not match page {page}"
+            );
+            masks
         }
-        mask = layer;
-    } else {
-        for role in ["text-mask", "coo-mask"] {
-            if let Some(image) = input.images.get(&input.scene, page, role).await? {
-                let layer = image.to_luma8();
-                if layer.dimensions() != mask.dimensions() {
-                    bail!("{role} dimensions do not match page {page}");
-                }
-                for (target, source) in mask.iter_mut().zip(layer.as_raw()) {
-                    *target = (*target).max(*source);
-                }
-                if role == "text-mask" {
-                    text_mask = layer;
-                }
-            }
-        }
-    }
-    if let Some(bounds) = input.region {
-        for (x, y, pixel) in mask.enumerate_pixels_mut() {
-            if f64::from(x + 1) <= bounds.x
-                || f64::from(y + 1) <= bounds.y
-                || f64::from(x) >= bounds.x + bounds.width
-                || f64::from(y) >= bounds.y + bounds.height
-            {
-                *pixel = Luma([0]);
-                text_mask.put_pixel(x, y, Luma([0]));
-            }
-        }
-    }
+        None => Masks {
+            mask: GrayImage::new(source.width(), source.height()),
+            text_mask: GrayImage::new(source.width(), source.height()),
+        },
+    };
     let flat_fill_regions = flat_fill_regions(input, source.width(), source.height())?;
     Ok(InpaintInput {
         image: source,
-        original,
         cleanup_entity,
         cleanup,
         mask,
@@ -961,10 +1040,31 @@ mod tests {
         assert!(prepared.text_mask.pixels().all(|pixel| pixel[0] == 0));
     }
 
-    #[tokio::test]
-    async fn automatic_inpainting_skips_committed_cleanup() {
+    /// A page with text at (1, 1) and (5, 5) and a user's Cleanup layer opaque at `cleaned`.
+    async fn page_with_cleanup(cleaned: &[(u32, u32)]) -> (koharu_scene::Session, EntityId) {
         let mut session = koharu_scene::Session::memory().await.unwrap();
         let mut page = None;
+        let encode = |image: DynamicImage| {
+            let mut bytes = Cursor::new(Vec::new());
+            image.write_to(&mut bytes, ImageFormat::Png).unwrap();
+            AssetInput::new(
+                Arc::<[u8]>::from(bytes.into_inner()),
+                "image/png",
+                AssetMetadata {
+                    width: Some(8),
+                    height: Some(8),
+                    attributes: BTreeMap::new(),
+                },
+            )
+        };
+        let mut text = GrayImage::new(8, 8);
+        let mut cleanup = RgbaImage::new(8, 8);
+        for (x, y) in [(1, 1), (5, 5)] {
+            text.put_pixel(x, y, Luma([u8::MAX]));
+        }
+        for &(x, y) in cleaned {
+            cleanup.put_pixel(x, y, Rgba([200, 200, 200, u8::MAX]));
+        }
         let patch = session
             .snapshot()
             .patch(|edit| {
@@ -972,9 +1072,19 @@ mod tests {
                     koharu_scene::PageDraft::new("page", 8.0, 8.0),
                     koharu_scene::At::End,
                 )?;
-                let cleanup = edit.add_entity(id, At::Start)?;
+                edit.set_asset(
+                    id,
+                    &AssetRole::new("source")?,
+                    encode(DynamicImage::new_rgb8(8, 8)),
+                )?;
+                edit.set_asset(
+                    id,
+                    &AssetRole::new("text-mask")?,
+                    encode(DynamicImage::ImageLuma8(text)),
+                )?;
+                let layer = edit.add_entity(id, At::Start)?;
                 edit.set(
-                    cleanup,
+                    layer,
                     &RasterLayer {
                         origin: Origin::User,
                         name: "Cleanup".to_owned(),
@@ -982,22 +1092,90 @@ mod tests {
                     },
                 )?;
                 edit.set_asset(
-                    cleanup,
+                    layer,
                     &AssetRole::new("source")?,
-                    AssetInput::new(
-                        Arc::<[u8]>::from([0]),
-                        "image/png",
-                        AssetMetadata {
-                            width: Some(8),
-                            height: Some(8),
-                            attributes: BTreeMap::new(),
-                        },
-                    ),
+                    encode(DynamicImage::ImageRgba8(cleanup)),
                 )?;
                 page = Some(id);
                 Ok(())
             })
             .unwrap();
+        session
+            .commit(
+                patch,
+                &koharu_scene::Cause::user("test"),
+                koharu_scene::Step::Own,
+            )
+            .await
+            .unwrap();
+        (session, page.unwrap())
+    }
+
+    fn automatic(snapshot: koharu_scene::Snapshot, page: EntityId) -> StageInput {
+        StageInput::new(
+            snapshot,
+            page,
+            None,
+            None,
+            Arc::new(crate::ImageCache::default()),
+            None,
+        )
+    }
+
+    #[tokio::test]
+    async fn automatic_inpainting_fills_only_text_the_cleanup_leaves() {
+        let processor = Processor::new(InpaintingModel::LaMa {}, koharu_ml::Device::cpu()).unwrap();
+
+        // Cleaned by hand in one spot: the rest of the text is still filled, around the stroke.
+        let (mut session, page) = page_with_cleanup(&[(1, 1)]).await;
+        let snapshot = session.snapshot();
+        let input = automatic(snapshot.clone(), page);
+        let prepared = prepare(&input).await.unwrap();
+        assert_eq!(prepared.mask.get_pixel(1, 1), &Luma([0]));
+        assert_eq!(prepared.text_mask.get_pixel(1, 1), &Luma([0]));
+        assert_eq!(prepared.mask.get_pixel(5, 5), &Luma([u8::MAX]));
+        assert_eq!(
+            prepared.image.get_pixel(1, 1),
+            Rgba([200, 200, 200, u8::MAX]),
+            "the model sees the cleanup over the art"
+        );
+        assert!(!processor.skip(&input).await.unwrap());
+
+        // A manual mask redoes what it covers, cleaned or not.
+        let mut transient = GrayImage::new(8, 8);
+        transient.put_pixel(1, 1, Luma([u8::MAX]));
+        let mut png = Cursor::new(Vec::new());
+        DynamicImage::ImageLuma8(transient)
+            .write_to(&mut png, ImageFormat::Png)
+            .unwrap();
+        let manual = StageInput::new(
+            snapshot,
+            page,
+            None,
+            None,
+            Arc::new(crate::ImageCache::default()),
+            Some(crate::InpaintingMask {
+                page,
+                png: Arc::<[u8]>::from(png.into_inner()),
+            }),
+        );
+        assert_eq!(
+            prepare(&manual).await.unwrap().mask.get_pixel(1, 1),
+            &Luma([u8::MAX])
+        );
+
+        // The fill is added to the user's layer, as the user: the pipeline can't overwrite it.
+        let entity = prepared.cleanup_entity.unwrap();
+        let fill = DynamicImage::ImageRgb8(RgbImage::from_pixel(8, 8, Rgb([9, 9, 9])));
+        let patch = cleanup_patch(
+            &input,
+            "lama",
+            prepared.cleanup_entity,
+            prepared.cleanup,
+            &prepared.mask,
+            &fill,
+        )
+        .unwrap();
         let snapshot = session
             .commit(
                 patch,
@@ -1007,30 +1185,29 @@ mod tests {
             .await
             .unwrap()
             .snapshot;
-        let page = page.unwrap();
-        let automatic = StageInput::new(
-            snapshot.clone(),
-            page,
-            None,
-            None,
-            Arc::new(crate::ImageCache::default()),
-            None,
+        let source = AssetRole::new("source").unwrap();
+        assert_eq!(
+            snapshot.asset(entity, &source).unwrap().unwrap().origin,
+            Origin::User
         );
-        let manual = StageInput::new(
-            snapshot,
-            page,
-            None,
-            None,
-            Arc::new(crate::ImageCache::default()),
-            Some(crate::InpaintingMask {
-                page,
-                png: Arc::<[u8]>::from([]),
-            }),
-        );
-        let processor = Processor::new(InpaintingModel::LaMa {}, koharu_ml::Device::cpu()).unwrap();
+        let layer = crate::ImageCache::default()
+            .get(&snapshot, entity, "source")
+            .await
+            .unwrap()
+            .unwrap()
+            .to_rgba8();
+        assert_eq!(layer.get_pixel(1, 1), &Rgba([200, 200, 200, u8::MAX]));
+        assert_eq!(layer.get_pixel(5, 5), &Rgba([9, 9, 9, u8::MAX]));
+        assert_eq!(layer.get_pixel(0, 0)[3], 0, "no text there, so no fill");
 
-        assert!(processor.skip(&automatic).unwrap());
-        assert!(!processor.skip(&manual).unwrap());
+        // Cleaned everywhere it has text: a rerun has nothing to fill.
+        let (session, page) = page_with_cleanup(&[(1, 1), (5, 5)]).await;
+        assert!(
+            processor
+                .skip(&automatic(session.snapshot(), page))
+                .await
+                .unwrap()
+        );
     }
 
     fn rectangle_region([left, top, right, bottom]: [u32; 4]) -> FlatFillRegion {

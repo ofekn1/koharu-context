@@ -1,0 +1,6 @@
+# The repository stores LF and the formatters (rustfmt, oxfmt, .editorconfig) expect LF, so a
+# Windows checkout with core.autocrlf=true must not turn text files into CRLF.
+* text=auto eol=lf
+
+# Upstream's file mixes CRLF and LF lines; left byte for byte so a checkout doesn't show it changed.
+cliff.toml -text

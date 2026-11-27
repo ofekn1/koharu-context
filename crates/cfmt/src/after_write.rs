@@ -108,8 +108,9 @@ fn cut(note: String) -> String {
 }
 
 /// What's wrong when the English holds Japanese: the line not translated at all, or the Japanese
-/// left in it.
-fn japanese_left(source: &str, english: &str) -> Option<String> {
+/// left in it. Send's contract asks again for such a line with this same rule, so a line it gave
+/// up on is exactly one this check flags.
+pub(crate) fn japanese_left(source: &str, english: &str) -> Option<String> {
     if english.trim() == source.trim() && source.chars().any(japanese) {
         return Some("Not translated: the English is the Japanese as it is.".into());
     }

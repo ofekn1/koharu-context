@@ -447,9 +447,11 @@ impl Fold<'_> {
         for page in &mut changes.pages {
             for block in &mut page.blocks {
                 // A text is its block's content entity's; tags and the like are too.
-                let content = [&after.snapshot, &before.snapshot].iter().find_map(|snapshot| {
-                    Some(snapshot.text_layer(block.id).ok()?.content().ok()?.id())
-                });
+                let content = [&after.snapshot, &before.snapshot]
+                    .iter()
+                    .find_map(|snapshot| {
+                        Some(snapshot.text_layer(block.id).ok()?.content().ok()?.id())
+                    });
                 block.reason = [Some(block.id), content]
                     .into_iter()
                     .flatten()
@@ -678,7 +680,7 @@ fn compare(
 /// A block's fields as `read_chapter` shows them; a block that isn't there has null for every
 /// field.
 fn fields(line: Option<&ReadLine>) -> Result<BTreeMap<&'static str, FieldValue>> {
-    Ok(FIELDS
+    FIELDS
         .into_iter()
         .map(|field| {
             let value = match (line, field) {
@@ -702,7 +704,7 @@ fn fields(line: Option<&ReadLine>) -> Result<BTreeMap<&'static str, FieldValue>>
             };
             Ok((field, value))
         })
-        .collect::<Result<_>>()?)
+        .collect()
 }
 
 fn is_blank(value: &FieldValue) -> bool {

@@ -16,6 +16,7 @@ import { useCanvas } from '@/components/editor/useCanvas'
 import { call } from '@/lib/backend'
 import { effectiveLayerVisibility, expandLayerSelection } from '@/lib/document'
 import {
+  containCamera,
   controlFrame,
   draftFrame,
   frameInsideRect,
@@ -39,6 +40,7 @@ import {
   isBrushTool,
   MAX_BRUSH_DIAMETER,
   MIN_BRUSH_DIAMETER,
+  receiveCanvasError,
   receiveError,
   useKoharuStore,
   type CanvasTool,
@@ -181,7 +183,7 @@ export function CanvasWorkspace() {
         canvas.beginTransform(elements)
       } catch (error) {
         transformActive.current = false
-        receiveError(errorMessage(error))
+        receiveCanvasError(error)
       }
     },
     [canvas, canvasRevision, transformUpdates],
@@ -207,7 +209,7 @@ export function CanvasWorkspace() {
     try {
       canvas?.finishTransform()
     } catch (error) {
-      receiveError(errorMessage(error))
+      receiveCanvasError(error)
       setPreviews({})
       return
     }
@@ -304,7 +306,7 @@ export function CanvasWorkspace() {
       try {
         canvas.setView(zoom, translation)
       } catch (error) {
-        receiveError(errorMessage(error))
+        receiveCanvasError(error)
       }
     }
     apply(useKoharuStore.getState().camera)
@@ -346,7 +348,7 @@ export function CanvasWorkspace() {
     try {
       canvas?.showRemovalMask(removing)
     } catch (error) {
-      receiveError(errorMessage(error))
+      receiveCanvasError(error)
     }
   }, [canvas, removing])
 
@@ -362,7 +364,7 @@ export function CanvasWorkspace() {
         if (current) await canvas.installRemovalMask(canvasPage, key, png)
       })
       .catch((error: unknown) => {
-        if (current) receiveError(errorMessage(error))
+        if (current) receiveCanvasError(error)
       })
     return () => {
       current = false
@@ -375,7 +377,7 @@ export function CanvasWorkspace() {
     try {
       canvas?.setFocusLayer(focusLayer)
     } catch (error) {
-      receiveError(errorMessage(error))
+      receiveCanvasError(error)
     }
   }, [canvas, focusLayer])
 
@@ -397,6 +399,8 @@ export function CanvasWorkspace() {
         return
       }
       if (editable(event.target)) return
+      // Fork: a key the page rail took for Previous page or Next page isn't also a tool's.
+      if (event.defaultPrevented) return
       const state = useKoharuStore.getState()
       if (event.code === 'Space') {
         spaceHeld.current = true
@@ -427,6 +431,8 @@ export function CanvasWorkspace() {
         return
       }
       if (event.key.toLowerCase() === state.shortcuts.fit) {
+        // Fork: a key that isn't a character, such as Page Down, would also scroll a panel.
+        event.preventDefault()
         requestCanvasFit()
         return
       }
@@ -440,7 +446,10 @@ export function CanvasWorkspace() {
       const next = (
         ['select', 'text', 'read', 'draw', 'eraser', 'color_picker', 'remove', 'pan'] as const
       ).find((action) => state.shortcuts[action] === event.key.toLowerCase())
-      if (next) setTool(next)
+      if (next) {
+        event.preventDefault()
+        setTool(next)
+      }
     }
 
     const up = (event: KeyboardEvent) => {
@@ -596,7 +605,7 @@ export function CanvasWorkspace() {
       try {
         canvas?.finishStroke()
       } catch (error) {
-        receiveError(errorMessage(error))
+        receiveCanvasError(error)
         return
       }
       // Fork: a stroke that changes no pixel, such as erasing where nothing was painted or
@@ -743,7 +752,7 @@ export function CanvasWorkspace() {
                 })
               } catch (error) {
                 gesture.current = null
-                receiveError(errorMessage(error))
+                receiveCanvasError(error)
               }
             } else if (tool === 'eraser') {
               if (!activeRaster) {
@@ -768,7 +777,7 @@ export function CanvasWorkspace() {
                 })
               } catch (error) {
                 gesture.current = null
-                receiveError(errorMessage(error))
+                receiveCanvasError(error)
               }
             } else if (tool === 'remove') {
               strokeUpdates.clear()
@@ -789,7 +798,7 @@ export function CanvasWorkspace() {
                 })
               } catch (error) {
                 gesture.current = null
-                receiveError(errorMessage(error))
+                receiveCanvasError(error)
               }
             } else if (tool === 'color_picker') {
               void canvas
@@ -798,7 +807,7 @@ export function CanvasWorkspace() {
                   const hex = rgbaToHex(color)
                   if (!colorSampling?.complete(hex)) setBrush({ ...brush, color: hex })
                 })
-                .catch((error: unknown) => receiveError(errorMessage(error)))
+                .catch((error: unknown) => receiveCanvasError(error))
             }
             event.preventDefault()
           }}
@@ -965,33 +974,6 @@ function clamp(value: number, minimum: number, maximum: number): number {
   return Math.min(maximum, Math.max(minimum, value))
 }
 
-function containCamera(
-  viewportWidth: number,
-  viewportHeight: number,
-  pageWidth: number,
-  pageHeight: number,
-): CanvasView {
-  if (viewportWidth <= 0 || viewportHeight <= 0 || pageWidth <= 0 || pageHeight <= 0) {
-    return { zoom: 1, translation: [0, 0] }
-  }
-  const zoom = Math.max(
-    Number.EPSILON,
-    Math.min(viewportWidth / pageWidth, viewportHeight / pageHeight),
-  )
-  return {
-    zoom,
-    translation: [
-      (viewportWidth - pageWidth * zoom) * 0.5,
-      (viewportHeight - pageHeight * zoom) * 0.5,
-    ],
-  }
-}
-
-function errorMessage(error: unknown): string {
-  if (error instanceof Error) return error.message
-  return typeof error === 'string' ? error : 'The WebGPU canvas returned an unknown error.'
-}
-
 function clampCameraTranslation(
   translation: [number, number],
   zoom: number,
@@ -1070,11 +1052,9 @@ class FrameCommand<Value> {
     if (value === undefined) return
     this.pending = undefined
     try {
-      void Promise.resolve(this.execute(value)).catch((error: unknown) =>
-        receiveError(errorMessage(error)),
-      )
+      void Promise.resolve(this.execute(value)).catch((error: unknown) => receiveCanvasError(error))
     } catch (error) {
-      receiveError(errorMessage(error))
+      receiveCanvasError(error)
     }
   }
 }

@@ -64,6 +64,24 @@ struct RendererInner {
     image_loads: Mutex<HashMap<BlobId, Weak<ImageLoad>>>,
     nodes: Mutex<NodeCache>,
     workers: OnceLock<Arc<rayon::ThreadPool>>,
+    default_font: OnceLock<DefaultFont>,
+}
+
+/// Fork: the font a text block with no font of its own letters in, before Settings' list. The app
+/// sets it once, so the renderer stays free of what decides it (the fork's fonts per tag).
+pub struct DefaultFont {
+    /// The component kinds on the block's text content that `pick` reads, so a change to one of
+    /// them re-letters the block. A change to a project component re-renders every page anyway.
+    pub reads: Vec<String>,
+    /// The font for the block whose text content is the entity given, None for Settings' list.
+    pub pick:
+        Box<dyn Fn(&Snapshot, EntityId) -> anyhow::Result<Option<DefaultFontChoice>> + Send + Sync>,
+}
+
+pub struct DefaultFontChoice {
+    pub family: String,
+    pub weight: Option<u16>,
+    pub style: Option<koharu_scene::FontStyle>,
 }
 
 impl std::fmt::Debug for Renderer {
@@ -107,7 +125,15 @@ impl Renderer {
                 image_loads: Mutex::new(HashMap::new()),
                 nodes: Mutex::new(NodeCache::new(DEFAULT_RETAINED_NODES)),
                 workers: OnceLock::new(),
+                default_font: OnceLock::new(),
             }),
+        }
+    }
+
+    /// Fork: sets the font a block with none of its own letters in. Only the first call counts.
+    pub fn use_default_font(&self, default_font: DefaultFont) {
+        if self.inner.default_font.set(default_font).is_err() {
+            tracing::warn!("the renderer's default font was already set");
         }
     }
 
@@ -561,6 +587,7 @@ impl Renderer {
             height,
             source_role: &source_role,
             font_families: &typesetting.font_families,
+            default_font: self.inner.default_font.get(),
             balloon_flows: flow_plan.placements,
             layers: Vec::new(),
             dependencies: BTreeSet::from([
@@ -635,6 +662,7 @@ struct Traversal<'a> {
     height: u32,
     source_role: &'a AssetRole,
     font_families: &'a [String],
+    default_font: Option<&'a DefaultFont>,
     balloon_flows: HashMap<EntityId, ResolvedPlacement>,
     layers: Vec<LayerDraft>,
     dependencies: BTreeSet<RenderDependency>,
@@ -847,9 +875,34 @@ impl Traversal<'_> {
             writing_mode,
             direction == harfrust::Direction::RightToLeft,
         );
-        let preferred_font = typography
+        let own_font = typography
             .as_ref()
             .and_then(|value| value.preferred_font.clone());
+        // Fork: a block with no font of its own letters in the one its chapter gives it, with that
+        // font's weight and style, before Settings' list.
+        let default_font = match (&own_font, self.default_font) {
+            (None, Some(default)) => {
+                for kind in &default.reads {
+                    dependencies.insert(RenderDependency::Component {
+                        entity: content,
+                        kind: kind.clone(),
+                    });
+                }
+                (default.pick)(self.snapshot, content).unwrap_or_else(|error| {
+                    tracing::warn!(%error, %entity, "the block's default font didn't resolve");
+                    None
+                })
+            }
+            _ => None,
+        };
+        let (preferred_font, font_weight, font_style) = match default_font {
+            Some(default) => (Some(default.family), default.weight, default.style),
+            None => (
+                own_font,
+                typography.as_ref().and_then(|value| value.font_weight),
+                typography.as_ref().and_then(|value| value.font_style),
+            ),
+        };
         let font_families = self.font_families.to_vec();
         for family in preferred_font.iter().chain(font_families.iter()) {
             dependencies.insert(RenderDependency::Font(family.clone()));
@@ -864,11 +917,8 @@ impl Traversal<'_> {
             balloon_contour,
             preferred_font,
             font_families,
-            font_weight: typography.as_ref().and_then(|value| value.font_weight),
-            font_style: typography
-                .as_ref()
-                .and_then(|value| value.font_style)
-                .map(Into::into),
+            font_weight,
+            font_style: font_style.map(Into::into),
             font_size: typography.as_ref().and_then(|value| value.size),
             minimum_font_size: MINIMUM_FONT_SIZE,
             auto_fit: typography.as_ref().is_none_or(|value| value.auto_fit),

@@ -3,6 +3,7 @@
 import {
   ArrowLeft,
   Cpu,
+  Globe,
   KeyRound,
   Keyboard,
   Languages,
@@ -18,10 +19,13 @@ import { useTheme } from 'next-themes'
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 
+// Fork: the gallery's sign-ins, while its switch is on.
+import { gallery, GalleryPreferences } from '@/components/gallery/GalleryPreferences'
 // Fork: the MCP server's settings.
 import { McpPreferences } from '@/components/mcp/McpPreferences'
 // Fork: switches for the fork's extras.
 import { FeaturePreferences } from '@/components/preferences/FeaturePreferences'
+import { useFeature } from '@/components/preferences/features'
 import { PipelinePreferences } from '@/components/preferences/PipelinePreferences'
 import {
   PreferencePage,
@@ -33,7 +37,13 @@ import { TranslationPreferences } from '@/components/preferences/TranslationPref
 import { TypesettingPreferences } from '@/components/preferences/TypesettingPreferences'
 import { refreshPreferences, refreshTranslationModels, savePreferences } from '@/lib/backend'
 import { supportedLanguages } from '@/lib/i18n'
-import { receivePreferences, useKoharuStore, type ShortcutAction } from '@/lib/store'
+import {
+  namedShortcutKey,
+  receivePreferences,
+  shortcutLabel,
+  useKoharuStore,
+  type ShortcutAction,
+} from '@/lib/store'
 import {
   type PipelineConfig,
   type Preferences,
@@ -60,6 +70,8 @@ const tabs = [
   ['shortcuts', Keyboard],
   // Fork: the MCP server's settings.
   ['mcp', Plug],
+  // Fork: the gallery's sign-ins.
+  ['gallery', Globe],
   // Fork: switches for the fork's extras.
   ['features', ToggleRight],
 ] as const
@@ -72,6 +84,8 @@ export function SettingsPage() {
   const preferences = useKoharuStore((state) => state.preferences)
   const translationModels = useKoharuStore((state) => state.translationModels)
   const [tab, setTab] = useState<Tab>('appearance')
+  const galleryOn = useFeature(gallery)
+  const shownTabs = tabs.filter(([id]) => id !== 'gallery' || galleryOn)
   const [pipeline, setPipeline] = useState<PipelineConfig | null>(preferences?.pipeline ?? null)
   const [providers, setProviders] = useState<ProviderSettings | null>(
     preferences?.providers ?? null,
@@ -186,7 +200,7 @@ export function SettingsPage() {
           {t('settings.title')}
         </p>
         <div className='grid gap-1'>
-          {tabs.map(([id, Icon]) => (
+          {shownTabs.map(([id, Icon]) => (
             <Button
               key={id}
               type='button'
@@ -243,6 +257,8 @@ export function SettingsPage() {
             {tab === 'shortcuts' && <ShortcutPreferences />}
             {/* Fork: the MCP server's settings. */}
             {tab === 'mcp' && <McpPreferences />}
+            {/* Fork: the gallery's sign-ins. */}
+            {tab === 'gallery' && galleryOn && <GalleryPreferences />}
             {/* Fork: switches for the fork's extras. */}
             {tab === 'features' && <FeaturePreferences />}
           </div>
@@ -327,6 +343,9 @@ function ShortcutPreferences() {
     'remove',
     'pan',
     'fit',
+    // Fork: turning the page.
+    'previous_page',
+    'next_page',
   ]
   return (
     <PreferencePage
@@ -338,10 +357,22 @@ function ShortcutPreferences() {
           <PreferenceRow key={action} title={t(shortcutKeys[action])}>
             <Input
               aria-label={t('settings.shortcuts.inputLabel', { action: t(shortcutKeys[action]) })}
-              maxLength={1}
-              value={shortcuts[action]}
-              className='ml-auto h-8 w-14 text-center text-[12px] uppercase'
-              onChange={(event) => setShortcut(action, event.currentTarget.value)}
+              readOnly
+              value={shortcutLabel(shortcuts[action])}
+              className='ml-auto h-8 w-14 text-center text-[12px]'
+              // Fork: the key pressed, so a key that isn't a character, such as Page Down, can
+              // be set too. Backspace and Delete clear it. Other keys (Tab, Escape, Enter) keep
+              // their own use, and Space is taken by panning.
+              onKeyDown={(event) => {
+                if (event.ctrlKey || event.metaKey || event.altKey) return
+                if (event.key === 'Backspace' || event.key === 'Delete') {
+                  event.preventDefault()
+                  setShortcut(action, '')
+                } else if (event.key.trim().length === 1 || namedShortcutKey(event.key)) {
+                  event.preventDefault()
+                  setShortcut(action, event.key)
+                }
+              }}
             />
           </PreferenceRow>
         ))}
@@ -366,4 +397,7 @@ const shortcutKeys: Record<ShortcutAction, string> = {
   remove: 'tools.remove',
   pan: 'tools.pan',
   fit: 'canvas.fit',
+  // Fork: turning the page.
+  previous_page: 'canvas.previousPage',
+  next_page: 'canvas.nextPage',
 }

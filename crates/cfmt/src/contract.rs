@@ -3,8 +3,8 @@
 //!
 //! A call sends numbered lines and must get back one JSON object mapping each line ID to its text.
 //! Missing, merged, empty or extra IDs are failures, not a best effort. The validator finds them,
-//! the retry asks again for just the failed lines, and anything that still fails is left out of the
-//! output. Nothing is guessed or filled in.
+//! the retry asks again for just the failed lines, and anything that still fails, but for English
+//! that holds Japanese, is left out of the output. Nothing is guessed or filled in.
 //!
 //! Retry policy:
 //! - A reply that isn't valid JSON is salvaged where whole `"ID": "text"` pairs can be recovered (a
@@ -13,6 +13,12 @@
 //! - Failed lines (missing, blank, not a string, or given twice with different text) are asked for
 //!   again in the same conversation, so the model keeps its context. Up to [`MAX_ATTEMPTS`] calls.
 //! - Extra IDs are dropped and logged. They never trigger a retry on their own.
+//! - A line whose English still holds Japanese is asked for again too, while the model has the
+//!   chapter in context. Unlike the other failures it isn't left out once the attempts run out: the
+//!   last English it got is kept, as it is, for the check after Write to flag, so asking again never
+//!   costs the user a line. For the same reason, a call that errors while every line it asks for
+//!   has such English already ends the asking instead of the run. The prototype accepts such a
+//!   line at once; this is the fork's own.
 //! - A call that fails outright (network, provider error) is sent again unchanged.
 //!
 //! Line IDs are short (`<page>-<n>`, n counting the page's lines from 1) rather than Koharu's
@@ -34,7 +40,10 @@ use serde::{
     ser::SerializeMap,
 };
 
-use crate::runs::{CallLog, RunLog};
+use crate::{
+    after_write::japanese_left,
+    runs::{CallLog, RunLog},
+};
 
 /// The first call plus two retries.
 pub const MAX_ATTEMPTS: u32 = 3;
@@ -290,7 +299,8 @@ fn normalise_id(key: &str) -> &str {
     py_strip(py_strip(key).trim_matches(['[', ']']))
 }
 
-/// How one reply measured up to the contract. The prototype's `Validation`, field for field.
+/// How one reply measured up to the contract. The prototype's `Validation`, field for field, plus
+/// `japanese`, which is the fork's own.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize, specta::Type)]
 pub struct Validation {
     pub parse: Parse,
@@ -305,6 +315,8 @@ pub struct Validation {
     pub invalid: Vec<String>,
     /// Given twice with different text.
     pub duplicate: Vec<String>,
+    /// English that still holds Japanese, by the check after Write's rule.
+    pub japanese: Vec<String>,
     /// IDs nobody asked for; dropped.
     pub extra: Vec<String>,
     /// Review edits naming no error; Send has no review, so it's always empty.
@@ -317,16 +329,23 @@ impl Validation {
             + self.empty.len()
             + self.invalid.len()
             + self.duplicate.len()
+            + self.japanese.len()
             + self.unnamed.len()
     }
 }
 
-/// (accepted line ID to text, Validation) for one reply against the lines it asked for.
+/// (accepted line ID to text, line ID to English that still holds Japanese, Validation) for one
+/// reply against the lines it asked for. The second is what such a line keeps if no attempt does
+/// better.
 pub fn validate(
     lines: &[Line],
     parse: Parse,
     pairs: &Pairs,
-) -> (BTreeMap<String, String>, Validation) {
+) -> (
+    BTreeMap<String, String>,
+    BTreeMap<String, String>,
+    Validation,
+) {
     let wanted = lines
         .iter()
         .map(|line| line.id.as_str())
@@ -341,8 +360,9 @@ pub fn validate(
             extra.push(key.clone());
         }
     }
-    let mut accepted = BTreeMap::new();
+    let (mut accepted, mut held) = (BTreeMap::new(), BTreeMap::new());
     let (mut missing, mut empty, mut invalid, mut duplicate) = (vec![], vec![], vec![], vec![]);
+    let mut japanese = vec![];
     for line in lines {
         match seen.get(line.id.as_str()).map(Vec::as_slice) {
             None | Some([]) => missing.push(line.id.clone()),
@@ -350,10 +370,14 @@ pub fn validate(
                 duplicate.push(line.id.clone());
             }
             Some([Json::String(text), ..]) => {
-                if py_strip(text).is_empty() && !py_strip(&line.text).is_empty() {
+                let text = py_strip(text);
+                if text.is_empty() && !py_strip(&line.text).is_empty() {
                     empty.push(line.id.clone());
+                } else if japanese_left(&line.text, text).is_some() {
+                    japanese.push(line.id.clone());
+                    held.insert(line.id.clone(), text.to_owned());
                 } else {
-                    accepted.insert(line.id.clone(), py_strip(text).to_owned());
+                    accepted.insert(line.id.clone(), text.to_owned());
                 }
             }
             Some(_) => invalid.push(line.id.clone()),
@@ -367,10 +391,11 @@ pub fn validate(
         empty,
         invalid,
         duplicate,
+        japanese,
         extra,
         unnamed: Vec::new(),
     };
-    (accepted, validation)
+    (accepted, held, validation)
 }
 
 pub fn describe_problems(validation: &Validation) -> String {
@@ -383,6 +408,7 @@ pub fn describe_problems(validation: &Validation) -> String {
         ("blank", &validation.empty),
         ("not text", &validation.invalid),
         ("given twice", &validation.duplicate),
+        ("Japanese left in the English", &validation.japanese),
         ("IDs that don't exist", &validation.extra),
     ] {
         if !ids.is_empty() {
@@ -408,6 +434,9 @@ pub fn describe_problems(validation: &Validation) -> String {
 pub struct Message {
     pub role: String,
     pub content: String,
+    /// Images that go after the text. Only an ask's first message has any: its pages.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub images: Vec<PageImage>,
 }
 
 impl Message {
@@ -415,7 +444,67 @@ impl Message {
         Self {
             role: role.to_owned(),
             content: content.into(),
+            images: Vec::new(),
         }
+    }
+}
+
+/// The longer side a page is scaled down to before it goes out, as upstream's translator scales its
+/// page: the image is there for the scene, which needs no more, and every provider takes it.
+pub const PAGE_IMAGE_SIDE: u32 = 1280;
+/// Upstream's translator's JPEG quality.
+const PAGE_IMAGE_QUALITY: u8 = 88;
+
+/// A page's image as a call sends it: a JPEG at most [`PAGE_IMAGE_SIDE`] on its longer side.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct PageImage {
+    pub page: u32,
+    pub width: u32,
+    pub height: u32,
+    /// The JPEG in base64. A run log keeps only which page went and its size: the page is the
+    /// chapter's own image, and its few hundred kilobytes again in every call's log only take room.
+    #[serde(skip)]
+    pub base64: String,
+}
+
+impl PageImage {
+    /// Page `page`'s image from its file's bytes, scaled down and made a JPEG.
+    pub fn new(page: u32, bytes: &[u8]) -> Result<Self> {
+        use anyhow::Context as _;
+        use base64::{Engine as _, engine::general_purpose::STANDARD};
+        use image::ImageEncoder as _;
+
+        let decoded = image::load_from_memory(bytes)
+            .with_context(|| format!("page {page}'s image couldn't be read"))?;
+        let scaled = if decoded.width().max(decoded.height()) > PAGE_IMAGE_SIDE {
+            decoded.resize(
+                PAGE_IMAGE_SIDE,
+                PAGE_IMAGE_SIDE,
+                image::imageops::FilterType::Lanczos3,
+            )
+        } else {
+            decoded
+        };
+        let rgb = scaled.to_rgb8();
+        let mut jpeg = Vec::new();
+        image::codecs::jpeg::JpegEncoder::new_with_quality(&mut jpeg, PAGE_IMAGE_QUALITY)
+            .write_image(
+                rgb.as_raw(),
+                rgb.width(),
+                rgb.height(),
+                image::ExtendedColorType::Rgb8,
+            )
+            .with_context(|| format!("page {page}'s image couldn't be made a JPEG"))?;
+        Ok(Self {
+            page,
+            width: rgb.width(),
+            height: rgb.height(),
+            base64: STANDARD.encode(jpeg),
+        })
+    }
+
+    pub fn data_url(&self) -> String {
+        format!("data:image/jpeg;base64,{}", self.base64)
     }
 }
 
@@ -521,8 +610,9 @@ pub trait Chat {
 }
 
 /// Runs one pass: ask, validate, then ask again for just the failed lines, up to [`MAX_ATTEMPTS`]
-/// calls. Returns block ID to translation for the lines that passed; the rest are left out. Every
-/// call goes to `model` at `effort`.
+/// calls. Returns block ID to translation for the lines that passed, and for those whose English
+/// still held Japanese at the end, that English; the rest are left out. Every call goes to `model`
+/// at `effort`.
 pub async fn translate_lines(
     client: &mut impl Chat,
     (model, effort): (&str, Option<&str>),
@@ -536,6 +626,8 @@ pub async fn translate_lines(
     let mut messages = prompt.opening(user);
     let mut pending = lines.to_vec();
     let mut done = BTreeMap::new();
+    // The latest English that still held Japanese, for each line no attempt has fixed yet.
+    let mut held_back = BTreeMap::new();
     for attempt in 1..=MAX_ATTEMPTS {
         let inputs = CallInputs {
             series: series.to_owned(),
@@ -559,13 +651,22 @@ pub async fn translate_lines(
                 reply: ReplyFormat::Lines,
                 inputs,
             })
-            .await?;
+            .await;
+        let result = match result {
+            Ok(result) => result,
+            // Every line still asked for has English already, if with Japanese left in, so an error
+            // retrying can't fix (the budget, most likely, as a retry resends the whole chapter)
+            // ends the asking with that English rather than costing the run every line.
+            Err(_) if pending.iter().all(|line| held_back.contains_key(&line.id)) => break,
+            Err(error) => return Err(error),
+        };
         let (parse, pairs) = parse_reply_for(&pending, result.text.as_deref());
-        let (accepted, validation) = validate(&pending, parse, &pairs);
+        let (accepted, held, validation) = validate(&pending, parse, &pairs);
         let mut log = result.log;
         log.validation = Some(validation.clone());
         run_log.add(log)?;
         pending.retain(|line| !accepted.contains_key(&line.id));
+        held_back.extend(held);
         done.extend(accepted);
         if pending.is_empty() {
             break;
@@ -580,7 +681,10 @@ pub async fn translate_lines(
     }
     Ok(lines
         .iter()
-        .filter_map(|line| Some((line.block_id.clone(), done.get(&line.id)?.clone())))
+        .filter_map(|line| {
+            let text = done.get(&line.id).or_else(|| held_back.get(&line.id))?;
+            Some((line.block_id.clone(), text.clone()))
+        })
         .collect())
 }
 
@@ -600,5 +704,174 @@ impl Serialize for Json {
                 map.end()
             }
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use std::sync::Mutex;
+
+    use super::*;
+    use crate::send::{PROMPTS, tests::Replies};
+
+    fn line(id: &str, text: &str) -> Line {
+        Line {
+            id: id.to_owned(),
+            block_id: format!("block {id}"),
+            page: 1,
+            text: text.to_owned(),
+            tag: None,
+        }
+    }
+
+    fn replies(texts: &[&str]) -> Vec<Result<String>> {
+        texts.iter().map(|text| Ok(text.to_string())).collect()
+    }
+
+    /// One pass over `lines` against `replies`: its output, and each call's log as saved.
+    async fn pass(
+        lines: &[Line],
+        replies: Vec<Result<String>>,
+    ) -> (Result<BTreeMap<String, String>>, Vec<CallLog>) {
+        let saved = Mutex::new(Vec::new());
+        let mut run_log = RunLog::new(|log| {
+            saved.lock().unwrap().push(log.clone());
+            Ok(())
+        });
+        let mut model = Replies(replies.into(), 0);
+        let out = translate_lines(
+            &mut model,
+            ("model", None),
+            &PROMPTS[0],
+            lines,
+            "the chapter",
+            ("test", "ch01", &[1]),
+            &mut run_log,
+        )
+        .await;
+        let failed = run_log
+            .records
+            .iter()
+            .map(|record| record.failed_ids)
+            .collect::<Vec<_>>();
+        drop(run_log);
+        let saved = saved.into_inner().unwrap();
+        // The run's summary counts a line left with Japanese as failed, as its call log does.
+        assert_eq!(
+            failed,
+            saved
+                .iter()
+                .map(|log| log.validation.as_ref().map(|v| v.failed() as u32))
+                .collect::<Vec<_>>()
+        );
+        (out, saved)
+    }
+
+    #[tokio::test]
+    async fn english_that_still_holds_japanese_is_asked_for_again_and_kept_once_fixed() {
+        let lines = [line("1-1", "はい"), line("1-2", "トモ！")];
+        let (out, calls) = pass(
+            &lines,
+            replies(&[r#"{"1-1": "Yes", "1-2": "トモ!"}"#, r#"{"1-2": "Tomo!"}"#]),
+        )
+        .await;
+        assert_eq!(
+            out.unwrap(),
+            BTreeMap::from([
+                ("block 1-1".to_owned(), "Yes".to_owned()),
+                ("block 1-2".to_owned(), "Tomo!".to_owned()),
+            ])
+        );
+        assert_eq!(calls.len(), 2);
+        // The run log names the line asked for again, and why.
+        let first = calls[0].validation.as_ref().unwrap();
+        assert_eq!(first.japanese, ["1-2"]);
+        assert_eq!((first.accepted, first.failed()), (1, 1));
+        let repair = &calls[1].messages.last().unwrap().content;
+        assert!(repair.contains("(Japanese left in the English: 1-2)"));
+        assert!(repair.ends_with("[1-2] トモ！"));
+        assert_eq!(
+            calls[1].inputs.lines,
+            [("1-2".to_owned(), "block 1-2".to_owned())]
+        );
+        assert_eq!(calls[1].validation.as_ref().unwrap().failed(), 0);
+    }
+
+    #[tokio::test]
+    async fn english_that_never_loses_its_japanese_is_kept_as_it_is() {
+        let lines = [line("1-1", "トモ！")];
+        // The second reply leaves the line out, and the third still holds Japanese.
+        let (out, calls) = pass(
+            &lines,
+            replies(&[r#"{"1-1": "トモ!"}"#, "{}", r#"{"1-1": "Hey, トモ!"}"#]),
+        )
+        .await;
+        assert_eq!(calls.len(), MAX_ATTEMPTS as usize);
+        assert_eq!(
+            out.unwrap(),
+            BTreeMap::from([("block 1-1".to_owned(), "Hey, トモ!".to_owned())])
+        );
+        let kinds = calls
+            .iter()
+            .map(|log| {
+                let validation = log.validation.as_ref().unwrap();
+                (validation.japanese.clone(), validation.missing.clone())
+            })
+            .collect::<Vec<_>>();
+        let (none, one) = (Vec::<String>::new(), vec!["1-1".to_owned()]);
+        assert_eq!(
+            kinds,
+            [
+                (one.clone(), none.clone()),
+                (none.clone(), one.clone()),
+                (one, none),
+            ]
+        );
+
+        // A later attempt that leaves the line out doesn't cost it the English it had.
+        let (out, _) = pass(&lines, replies(&[r#"{"1-1": "トモ!"}"#, "{}", "{}"])).await;
+        assert_eq!(
+            out.unwrap(),
+            BTreeMap::from([("block 1-1".to_owned(), "トモ!".to_owned())])
+        );
+    }
+
+    #[tokio::test]
+    async fn an_error_asking_again_only_for_japanese_keeps_the_english_it_had() {
+        let lines = [line("1-1", "はい"), line("1-2", "トモ！")];
+        let budget = || Err(crate::llm::BudgetExceeded("over the cap".into()).into());
+        let mut asked = replies(&[r#"{"1-1": "Yes", "1-2": "トモ!"}"#]);
+        asked.push(budget());
+        let (out, calls) = pass(&lines, asked).await;
+        assert_eq!(
+            out.unwrap(),
+            BTreeMap::from([
+                ("block 1-1".to_owned(), "Yes".to_owned()),
+                ("block 1-2".to_owned(), "トモ!".to_owned()),
+            ])
+        );
+        assert_eq!(calls.len(), 1);
+        assert_eq!(calls[0].validation.as_ref().unwrap().japanese, ["1-2"]);
+        assert_eq!(
+            calls[0].output.as_deref(),
+            Some(r#"{"1-1": "Yes", "1-2": "トモ!"}"#)
+        );
+
+        // A line with no English yet still fails the run.
+        let mut asked = replies(&[r#"{"1-2": "トモ!"}"#]);
+        asked.push(budget());
+        let (out, calls) = pass(&lines, asked).await;
+        assert!(out.unwrap_err().is::<crate::llm::BudgetExceeded>());
+        assert_eq!(calls.len(), 1);
+    }
+
+    #[test]
+    fn japanese_left_is_listed_in_reading_order() {
+        let lines = [line("1-2", "はい"), line("1-10", "トモ！")];
+        let (parse, pairs) = parse_reply(Some(r#"{"1-10": "トモ!", "1-2": "はい"}"#));
+        let (accepted, held, validation) = validate(&lines, parse, &pairs);
+        assert!(accepted.is_empty());
+        assert_eq!(held.len(), 2);
+        assert_eq!(validation.japanese, ["1-2", "1-10"]);
     }
 }

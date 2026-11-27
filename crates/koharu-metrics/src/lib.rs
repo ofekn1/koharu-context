@@ -99,14 +99,18 @@ impl Metrics {
             request_context,
             user_properties,
             engagement: Engagement::new(Instant::now()),
-            sender: spawn_worker(|| Arc::new(HttpCollector::new())),
+            // Fork: with metrics off no worker reads this channel, so every event is dropped
+            // before a request is made for it and no HTTP client or thread ever starts. Tests
+            // swap in their own worker to check what would be sent.
+            sender: if ENABLED {
+                spawn_worker(|| Arc::new(HttpCollector::new()))
+            } else {
+                tokio::sync::mpsc::unbounded_channel().0
+            },
         }
     }
 
     fn publish(&mut self, name: &str, fields: EventFields) {
-        if !ENABLED {
-            return;
-        }
         let engagement_millis = self.engagement.take_event_milliseconds(Instant::now());
         let mut built_in = self.request_context.clone();
         built_in.insert(BuiltInField::Version, Value::String("2".to_owned()));

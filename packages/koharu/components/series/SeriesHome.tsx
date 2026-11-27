@@ -8,11 +8,15 @@ import {
   Library,
   LoaderCircle,
   Plus,
+  Search,
   Settings,
   Volume2,
 } from 'lucide-react'
 import { useEffect, useState } from 'react'
 
+import { GalleryPage } from '@/components/gallery/GalleryPage'
+import { gallery } from '@/components/gallery/GalleryPreferences'
+import { useFeature } from '@/components/preferences/features'
 import { StartView } from '@/components/start/StartView'
 import { call } from '@/lib/backend'
 import { useKoharuStore } from '@/lib/store'
@@ -58,11 +62,14 @@ export function SeriesHome() {
 
 function SeriesBrowser() {
   const list = useSeriesList()
+  const galleryOn = useFeature(gallery)
   const selected = useSeriesHome((state) => state.selected)
   const select = useSeriesHome((state) => state.select)
   const showProjects = useSeriesHome((state) => state.showProjects)
   const sfx = useSeriesHome((state) => state.sfx)
   const showSfx = useSeriesHome((state) => state.showSfx)
+  const galleryShown = useSeriesHome((state) => state.gallery) && galleryOn
+  const showGallery = useSeriesHome((state) => state.showGallery)
   const setSettingsOpen = useKoharuStore((state) => state.setSettingsOpen)
   const [creating, setCreating] = useState(false)
   const [restoring, setRestoring] = useState(false)
@@ -93,6 +100,23 @@ function SeriesBrowser() {
   return (
     <main className='grid min-h-0 flex-1 grid-cols-[264px_minmax(0,1fr)] overflow-hidden bg-[var(--surface-canvas)]'>
       <aside className='flex min-h-0 flex-col border-r border-border/80 bg-[var(--surface-titlebar)]/55'>
+        {/* Above the Series heading and outside the list's scroll, so it stays put. */}
+        {galleryOn && (
+          <div className='shrink-0 px-2 pt-2'>
+            <button
+              type='button'
+              className={cn(
+                'flex h-11 w-full items-center gap-3 rounded-lg px-3 text-left text-[12px] font-medium outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-inset',
+                galleryShown ? 'bg-foreground/[0.07]' : 'hover:bg-foreground/[0.04]',
+              )}
+              aria-current={galleryShown}
+              onClick={showGallery}
+            >
+              <Search className='size-4 text-muted-foreground' />
+              Gallery
+            </button>
+          </div>
+        )}
         <header className='flex h-14 shrink-0 items-center gap-2 px-4'>
           <h2 className='text-[13px] font-semibold tracking-[-0.01em]'>Series</h2>
           <span className='rounded-full bg-muted px-2 py-0.5 text-[9px] text-muted-foreground tabular-nums'>
@@ -125,13 +149,13 @@ function SeriesBrowser() {
                     type='button'
                     className={cn(
                       'flex w-full min-w-0 items-center gap-3 rounded-lg px-2 py-2 text-left outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-inset',
-                      entry.id === current?.id && !sfx
+                      entry.id === current?.id && !sfx && !galleryShown
                         ? 'bg-foreground/[0.07]'
                         : 'hover:bg-foreground/[0.04]',
                     )}
                     onClick={() => !entry.error && select(entry.id)}
                     title={entry.error ?? undefined}
-                    aria-current={entry.id === current?.id && !sfx}
+                    aria-current={entry.id === current?.id && !sfx && !galleryShown}
                   >
                     <Cover
                       id={entry.id}
@@ -148,6 +172,7 @@ function SeriesBrowser() {
                       ) : (
                         <span className='mt-0.5 block text-[10px] text-muted-foreground'>
                           {plural(entry.chapters, 'chapter')}
+                          {galleryOn && entry.site && ` · ${entry.site}`}
                         </span>
                       )}
                     </span>
@@ -204,7 +229,9 @@ function SeriesBrowser() {
       </aside>
 
       <section className='min-h-0 min-w-0'>
-        {sfx ? (
+        {galleryShown ? (
+          <GalleryPage />
+        ) : sfx ? (
           <SfxEditor />
         ) : current ? (
           <SeriesView key={current.id} id={current.id} />

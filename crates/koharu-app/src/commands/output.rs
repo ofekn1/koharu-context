@@ -1,7 +1,7 @@
 use anyhow::{Context as _, Result};
 use futures::future::try_join_all;
 use image::{
-    ExtendedColorType, ImageEncoder as _,
+    ExtendedColorType, ImageEncoder as _, RgbaImage,
     codecs::png::{CompressionType, FilterType, PngEncoder},
 };
 use koharu_psd::{PsdExportOptions, export_page};
@@ -240,17 +240,27 @@ pub(crate) async fn get_thumbnail(
     Ok(ThumbnailBytes(bytes))
 }
 
+/// The page as Koharu letters it, at full size.
+pub(crate) async fn rendered_page(
+    renderer: &Renderer,
+    rasterizer: Arc<Rasterizer>,
+    snapshot: &Snapshot,
+    page: EntityId,
+) -> Result<RgbaImage> {
+    snapshot.page(page)?;
+    let frame = renderer.render(snapshot, page).await?;
+    Ok(rasterize(rasterizer, &frame, RasterOptions::default())
+        .await?
+        .image)
+}
+
 pub(crate) async fn rendered_preview(
     renderer: &Renderer,
     rasterizer: Arc<Rasterizer>,
     snapshot: &Snapshot,
     page: EntityId,
 ) -> Result<Vec<u8>> {
-    snapshot.page(page)?;
-    let frame = renderer.render(snapshot, page).await?;
-    let image = rasterize(rasterizer, &frame, RasterOptions::default())
-        .await?
-        .image;
+    let image = rendered_page(renderer, rasterizer, snapshot, page).await?;
     tokio_rayon::spawn(move || {
         let image = image::DynamicImage::ImageRgba8(image)
             .resize(1024, 1024, image::imageops::FilterType::Lanczos3)

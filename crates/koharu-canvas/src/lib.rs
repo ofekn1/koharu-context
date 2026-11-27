@@ -6,6 +6,8 @@
 
 #[cfg(any(target_arch = "wasm32", test))]
 mod cache;
+#[cfg(any(target_arch = "wasm32", test))]
+mod spread;
 #[cfg(target_arch = "wasm32")]
 mod surface;
 #[cfg(target_arch = "wasm32")]

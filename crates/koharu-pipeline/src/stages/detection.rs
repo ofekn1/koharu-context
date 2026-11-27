@@ -99,7 +99,7 @@ impl StageProcessor for Processor {
         MODEL_NAME
     }
 
-    fn skip(&self, input: &StageInput) -> Result<bool> {
+    async fn skip(&self, input: &StageInput) -> Result<bool> {
         for entity in input.scene.descendants(input.page)? {
             let id = entity.id();
             if input.contains_entity(id)?
@@ -2051,7 +2051,7 @@ mod tests {
             koharu_ml::Device::cpu(),
         );
 
-        assert!(processor.skip(&input).unwrap());
+        assert!(processor.skip(&input).await.unwrap());
     }
 
     #[tokio::test]
