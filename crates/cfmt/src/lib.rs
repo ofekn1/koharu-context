@@ -21,6 +21,7 @@ pub mod llm;
 pub mod names;
 pub mod order;
 pub mod overflow;
+pub mod paste;
 pub mod runs;
 pub mod script;
 pub mod send;

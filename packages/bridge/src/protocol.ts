@@ -50,6 +50,16 @@ export const commands = {
 	setGeometry: (updates: GeometryUpdate[]) => __TAURI_INVOKE<null>("set_geometry", { updates: updates.map(i=>({...i,points:i.points==null?i.points:i.points.map(i=>i)})) }),
 	setVisibility: (layers: EntityId[], visible: boolean | null, opacity: number | null) => __TAURI_INVOKE<null>("set_visibility", { layers, visible, opacity: opacity==null?opacity:opacity }),
 	deleteLayers: (layers: EntityId[]) => __TAURI_INVOKE<null>("delete_layers", { layers }),
+	/**
+	 *  Fork: Ctrl+C on the canvas, which copies the selected text blocks for pasting on any page of
+	 *  the chapter.
+	 */
+	copyBlocks: (layers: EntityId[]) => __TAURI_INVOKE<null>("copy_blocks", { layers }),
+	/**
+	 *  Fork: Ctrl+V on the canvas, which adds the copied blocks to the open page and returns their
+	 *  layers, for the canvas to select. Empty when nothing was copied.
+	 */
+	pasteBlocks: () => __TAURI_INVOKE<EntityId[]>("paste_blocks"),
 	moveLayer: (layer: EntityId, parent: EntityId, index: number) => __TAURI_INVOKE<Page>("move_layer", { layer, parent, index }).then((v) => (({...v,layers:v.layers.map(i=>i),regions:v.regions.map(i=>({...i,geometry:({...i.geometry,points:i.geometry.points.map(i=>i)})}))}) as typeof v)),
 	undo: () => __TAURI_INVOKE<null>("undo"),
 	redo: () => __TAURI_INVOKE<null>("redo"),

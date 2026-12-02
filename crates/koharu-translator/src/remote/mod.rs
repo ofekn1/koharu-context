@@ -124,7 +124,11 @@ pub(crate) async fn models(client: &Client, providers: &ProvidersConfig) -> Vec<
 fn append_models(models: &mut Vec<Model>, result: Result<Vec<Model>>) {
     match result {
         Ok(mut provider_models) => models.append(&mut provider_models),
-        Err(error) => tracing::warn!(%error, "failed to list translation models"),
+        // Fork: `{:#}` logs the whole cause chain, so a decode failure names the field that broke.
+        Err(error) => tracing::warn!(
+            error = format!("{error:#}"),
+            "failed to list translation models"
+        ),
     }
 }
 

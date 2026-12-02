@@ -303,10 +303,10 @@
     "renameDescription": "Choose a new name for this page.",
     "renameTitle": "Rename page",
     "run": {
-      "detection": "Run Detection on this page",
-      "inpainting": "Run Inpainting on this page",
-      "ocr": "Run OCR on this page",
-      "translation": "Run Translation on this page"
+      "detection": "Detect",
+      "inpainting": "Inpaint",
+      "ocr": "Recognize",
+      "translation": "Translate"
     },
     "selected": "{{count}} selected"
   },

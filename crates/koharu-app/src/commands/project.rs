@@ -261,6 +261,9 @@ pub(crate) struct Project {
     pub(crate) session: Session,
     pub(crate) name: String,
     pub(crate) active_page: Option<EntityId>,
+    /// Fork: the text blocks last copied in this chapter, for pasting on any of its pages. It goes
+    /// with the chapter, since its tags name the series' characters.
+    pub(crate) clip: Option<cfmt::paste::Clip>,
 }
 
 impl Project {
@@ -284,6 +287,7 @@ impl Project {
             session,
             name,
             active_page,
+            clip: None,
         }
     }
 
@@ -492,6 +496,36 @@ impl Project {
             self.commit(patch, cause).await?,
             layer.expect("text layer was added while building the patch"),
         ))
+    }
+
+    /// Fork: copies the text blocks among `layers` on the active page. A copy with no text block
+    /// in it keeps the last one.
+    pub(crate) fn copy_blocks(&mut self, layers: &[EntityId]) -> Result<()> {
+        let page = self
+            .active_page()
+            .context("the project has no active page")?;
+        if let Some(clip) = cfmt::paste::copy(&self.snapshot(), page, layers)? {
+            self.clip = Some(clip);
+        }
+        Ok(())
+    }
+
+    /// Fork: pastes the copied blocks on the active page in one undo step, with the line checks on
+    /// them, and returns their layers. None when nothing was copied.
+    pub(crate) async fn paste_blocks(
+        &mut self,
+        cause: &Cause,
+    ) -> Result<Option<(Commit, Vec<EntityId>)>> {
+        let Some(clip) = &self.clip else {
+            return Ok(None);
+        };
+        let page = self
+            .active_page()
+            .context("the project has no active page")?;
+        let (patch, layers) = cfmt::paste::paste(&self.snapshot(), page, clip)?;
+        let commit = self.commit(patch, cause).await?;
+        let commit = super::chapter::after_edit(self, commit, &layers, cause).await;
+        Ok(Some((commit, layers)))
     }
 
     pub(crate) async fn set_source_text(

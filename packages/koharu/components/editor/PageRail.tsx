@@ -2,16 +2,7 @@
 
 import { useQuery } from '@tanstack/react-query'
 import { observeElementRect, useVirtualizer } from '@tanstack/react-virtual'
-import {
-  FilePlus2,
-  FolderOpen,
-  LoaderCircle,
-  MoreHorizontal,
-  Play,
-  Search,
-  Settings,
-  Trash2,
-} from 'lucide-react'
+import { FilePlus2, FolderOpen, LoaderCircle, MoreHorizontal, Search, Settings } from 'lucide-react'
 import {
   useEffect,
   useMemo,
@@ -115,6 +106,19 @@ export function PageRail() {
   // Fork: the page `select` last asked the window for, until the window shows it.
   const requestedPage = useRef<string | null>(null)
   const intentPrefetch = useRef<IntentPrefetchState | null>(null)
+  // Fork: the page the last single press landed on. A double-click renames a page only when its
+  // first click was on that page too: a menu that closes on an outside click takes that click,
+  // and the next click on a page would otherwise read as a double-click.
+  const firstPress = useRef<string | null>(null)
+  useEffect(() => {
+    const press = (event: MouseEvent) => {
+      if (event.detail !== 1) return
+      const page = event.target instanceof Element ? event.target.closest('[data-page]') : null
+      firstPress.current = page?.getAttribute('data-page') ?? null
+    }
+    window.addEventListener('mousedown', press, true)
+    return () => window.removeEventListener('mousedown', press, true)
+  }, [])
   const [query, setQuery] = useState('')
   const [renaming, setRenaming] = useState<PageSummary | null>(null)
   const [renameValue, setRenameValue] = useState('')
@@ -454,6 +458,9 @@ export function PageRail() {
                       running={running}
                       onRun={(stage) => runOnPage(page.id, stage)}
                       onRename={() => openRename(page)}
+                      onDoubleClick={() => {
+                        if (firstPress.current === page.id) openRename(page)
+                      }}
                       onDelete={() => {
                         setDeleting({ page, place: index + 1 })
                         setConfirmingDelete(true)
@@ -586,13 +593,10 @@ function PageImportMenu({
         {icon}
         {importing ? t('navigator.importingAction') : t('navigator.importAction')}
       </DropdownMenuTrigger>
-      <DropdownMenuContent
-        align='start'
-        className='w-auto min-w-20 border border-border/50 p-0.5 shadow-sm ring-0'
-      >
+      <DropdownMenuContent align='start' className={compactMenu}>
         <DropdownMenuItem
           disabled={importing}
-          className='min-h-7 gap-1 px-1.5 py-0.5 text-[11px] [&_svg:not([class*="size-"])]:size-3.5'
+          className={compactItem}
           onClick={() => onImport('files')}
         >
           <FilePlus2 />
@@ -600,7 +604,7 @@ function PageImportMenu({
         </DropdownMenuItem>
         <DropdownMenuItem
           disabled={importing}
-          className='min-h-7 gap-1 px-1.5 py-0.5 text-[11px] [&_svg:not([class*="size-"])]:size-3.5'
+          className={compactItem}
           onClick={() => onImport('folder')}
         >
           <FolderOpen />
@@ -625,6 +629,7 @@ function PageItem({
   running,
   onRun,
   onRename,
+  onDoubleClick,
   onDelete,
 }: {
   page: PageSummary
@@ -638,6 +643,7 @@ function PageItem({
   running: boolean
   onRun: (stage: Stage) => void
   onRename: () => void
+  onDoubleClick: () => void
   onDelete: () => void
 }) {
   const { t } = useTranslation()
@@ -647,6 +653,7 @@ function PageItem({
     <ContextMenu>
       <ContextMenuTrigger>
         <article
+          data-page={page.id}
           data-active={active}
           data-selected={selected}
           className={cn(
@@ -664,7 +671,7 @@ function PageItem({
             if ((event.target as HTMLElement).closest('button,[role="menuitem"]')) return
             onSelect(event.ctrlKey || event.metaKey, event.shiftKey)
           }}
-          onDoubleClick={onRename}
+          onDoubleClick={onDoubleClick}
           onPointerDown={onPointerDown}
         >
           <div className='grid h-16 w-12 place-items-center overflow-hidden rounded-lg bg-[var(--surface-well)]'>
@@ -680,7 +687,10 @@ function PageItem({
                 {place}
               </span>
               <span className='min-w-0 flex-1 truncate text-[10px] font-medium'>{page.label}</span>
-              <DropdownMenu>
+              {/* Fork: not modal, so a click on another page while the menu is open reaches that
+               * page. A modal menu takes that click to close, and the next one on the page reads
+               * as a double-click, which renames it. */}
+              <DropdownMenu modal={false}>
                 <DropdownMenuTrigger
                   render={
                     <Button
@@ -695,7 +705,7 @@ function PageItem({
                 >
                   <MoreHorizontal />
                 </DropdownMenuTrigger>
-                <DropdownMenuContent align='end'>
+                <DropdownMenuContent align='end' className={compactMenu}>
                   <PageActions
                     Item={DropdownMenuItem}
                     Separator={DropdownMenuSeparator}
@@ -716,7 +726,7 @@ function PageItem({
           </div>
         </article>
       </ContextMenuTrigger>
-      <ContextMenuContent>
+      <ContextMenuContent className={compactMenu}>
         <PageActions
           Item={ContextMenuItem}
           Separator={ContextMenuSeparator}
@@ -730,9 +740,15 @@ function PageItem({
   )
 }
 
+/** Fork: the page rail's small menus (Import, and a page's actions) are quick pickers beside a
+ * button or thumbnail, so they are narrower and tighter than the shared menu defaults. */
+const compactMenu = 'w-auto min-w-20 border border-border/50 p-0.5 shadow-sm ring-0'
+const compactItem = 'min-h-7 gap-1 px-1.5 py-0.5 text-[11px] [&_svg:not([class*="size-"])]:size-3.5'
+
 /** Fork: a page's actions, as the items of the menu `Item` and `Separator` belong to: each
  * pipeline stage on this page alone, in the pipeline's order, then Rename and Delete. The stages
- * wait while a run is going, as the run control's Run does. */
+ * wait while a run is going, as the run control's Run does. Text only, with short names, since
+ * the menu opens from the page itself. */
 function PageActions({
   Item,
   Separator,
@@ -752,14 +768,16 @@ function PageActions({
   return (
     <>
       {pipelineStages.map((stage) => (
-        <Item key={stage} disabled={running} onClick={() => onRun(stage)}>
-          <Play /> {t(`navigator.run.${stage}`)}
+        <Item key={stage} className={compactItem} disabled={running} onClick={() => onRun(stage)}>
+          {t(`navigator.run.${stage}`)}
         </Item>
       ))}
-      <Separator />
-      <Item onClick={onRename}>{t('navigator.rename')}</Item>
-      <Item variant='destructive' onClick={onDelete}>
-        <Trash2 /> {t('navigator.delete')}
+      <Separator className='-mx-0.5 my-0.5' />
+      <Item className={compactItem} onClick={onRename}>
+        {t('navigator.rename')}
+      </Item>
+      <Item className={compactItem} variant='destructive' onClick={onDelete}>
+        {t('navigator.delete')}
       </Item>
     </>
   )

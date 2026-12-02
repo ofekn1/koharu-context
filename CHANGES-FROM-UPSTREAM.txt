@@ -41,6 +41,7 @@ A  crates/cfmt/src/llm.rs
 A  crates/cfmt/src/names.rs
 A  crates/cfmt/src/order.rs
 A  crates/cfmt/src/overflow.rs
+A  crates/cfmt/src/paste.rs
 A  crates/cfmt/src/runs.rs
 A  crates/cfmt/src/script.rs
 A  crates/cfmt/src/send.rs
@@ -153,6 +154,7 @@ M  crates/koharu-torch-sys/src/cuda.rs
 M  crates/koharu-torch/src/wrappers/device.rs
 M  crates/koharu-translator/src/remote/gemini.rs
 M  crates/koharu-translator/src/remote/google_cloud.rs
+M  crates/koharu-translator/src/remote/mod.rs
 M  crates/koharu/capabilities/default.json
 M  crates/koharu/Cargo.toml
 M  crates/koharu/tauri.conf.json

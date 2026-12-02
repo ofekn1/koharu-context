@@ -285,6 +285,49 @@ pub(crate) async fn delete_layers(
     Ok(())
 }
 
+/// Fork: Ctrl+C on the canvas, which copies the selected text blocks for pasting on any page of
+/// the chapter.
+#[tauri::command]
+#[specta::specta]
+pub(crate) async fn copy_blocks(
+    layers: Vec<EntityId>,
+    project: State<'_, CurrentProject>,
+) -> Result<(), Error> {
+    let mut project = project.project.lock().await;
+    let project = project.as_mut().context("no project is open")?;
+    project.copy_blocks(&layers)?;
+    Ok(())
+}
+
+/// Fork: Ctrl+V on the canvas, which adds the copied blocks to the open page and returns their
+/// layers, for the canvas to select. Empty when nothing was copied.
+#[tracing::instrument(
+    target = "koharu_metrics",
+    name = "blocks_pasted",
+    skip_all,
+    fields(origin = "user")
+)]
+#[tauri::command]
+#[specta::specta]
+pub(crate) async fn paste_blocks(
+    desktop: State<'_, Desktop>,
+    project: State<'_, CurrentProject>,
+    canvas_channel: State<'_, CanvasChannel>,
+) -> Result<Vec<EntityId>, Error> {
+    let (pasted, page) = {
+        let mut project = project.project.lock().await;
+        let project = project.as_mut().context("no project is open")?;
+        let pasted = project.paste_blocks(&Cause::user("Paste")).await?;
+        (pasted, project.active_page())
+    };
+    let Some((commit, layers)) = pasted else {
+        return Ok(Vec::new());
+    };
+    let canvas = synchronize_canvas(&desktop, &commit, page).await?;
+    canvas_channel.channel.publish(canvas);
+    Ok(layers)
+}
+
 #[tracing::instrument(
     target = "koharu_metrics",
     name = "layer_moved",

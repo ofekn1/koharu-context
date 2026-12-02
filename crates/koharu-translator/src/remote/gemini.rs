@@ -49,7 +49,7 @@ pub(super) async fn models(client: &Client) -> Result<Vec<Model>> {
             model.name.strip_prefix("models/").map(|id| Model {
                 provider: Provider::Gemini,
                 model: Some(id.to_owned()),
-                name: model.display_name,
+                name: model.display_name.unwrap_or_else(|| id.to_owned()),
                 quantizations: Vec::new(),
                 vision: true,
                 reasoning: model.thinking,
@@ -236,11 +236,15 @@ struct ModelsResponse {
     models: Vec<ListedModel>,
 }
 
+// Fork: every field but the name is optional. Google lists some models without a display name or
+// generation methods, and one such entry failed the whole list, hiding every Gemini model.
 #[derive(Deserialize)]
 #[serde(rename_all = "camelCase")]
 struct ListedModel {
     name: String,
-    display_name: String,
+    #[serde(default)]
+    display_name: Option<String>,
+    #[serde(default)]
     supported_generation_methods: Vec<String>,
     #[serde(default)]
     thinking: bool,
@@ -334,5 +338,22 @@ mod tests {
         .unwrap();
         assert!(response.models[0].thinking);
         assert!(!response.models[1].thinking);
+    }
+
+    #[test]
+    fn reads_model_list_with_entries_missing_optional_fields() {
+        let response: ModelsResponse = serde_json::from_value(serde_json::json!({
+            "models": [
+                { "name": "models/gemini-3.7-flash" },
+                {
+                    "name": "models/gemini-3.7-pro",
+                    "supportedGenerationMethods": ["generateContent"]
+                }
+            ]
+        }))
+        .unwrap();
+        assert_eq!(response.models.len(), 2);
+        assert!(response.models[0].display_name.is_none());
+        assert!(response.models[0].supported_generation_methods.is_empty());
     }
 }

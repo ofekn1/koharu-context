@@ -415,6 +415,22 @@ export function CanvasWorkspace() {
           .catch(() => undefined)
         return
       }
+      // Fork: copy the selected text blocks, and paste them on this page or another.
+      if (command && event.key.toLowerCase() === 'c' && state.selectedLayers.length > 0) {
+        event.preventDefault()
+        void call(commands.copyBlocks, state.selectedLayers).catch(() => undefined)
+        return
+      }
+      if (command && event.key.toLowerCase() === 'v') {
+        event.preventDefault()
+        void call(commands.pasteBlocks)
+          .then(async (layers) => {
+            await refresh(projectKey, pagesKey, pageKey)
+            if (layers.length > 0) selectLayers(layers)
+          })
+          .catch(() => undefined)
+        return
+      }
       if (command && event.key.toLowerCase() === 'a' && page) {
         event.preventDefault()
         selectLayers(page.layers.filter(selectableLayer).map((layer) => layer.id))
