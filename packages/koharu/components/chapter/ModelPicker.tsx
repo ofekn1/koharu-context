@@ -130,7 +130,7 @@ export function ModelPicker({
             if (choice) onPick(choice.model)
           }}
         >
-          <SelectTrigger aria-label='Model' className='h-8.5 min-w-0 flex-[2_1_10rem] text-[13px]'>
+          <SelectTrigger aria-label='Model' className='h-8.5 min-w-0 flex-[2_1_8.5rem] text-[13px]'>
             <SelectValue>
               {value === NO_MODEL
                 ? models.isPending
@@ -182,7 +182,7 @@ export function ModelPicker({
         >
           <SelectTrigger
             aria-label='Reasoning effort'
-            className='h-8.5 min-w-0 flex-[1_1_6rem] text-[13px]'
+            className='h-8.5 min-w-0 flex-[1_1_5rem] text-[13px]'
           >
             <SelectValue>{model.effort ? effortName(model.effort) : 'Default'}</SelectValue>
           </SelectTrigger>

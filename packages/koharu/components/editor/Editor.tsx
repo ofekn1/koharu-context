@@ -67,8 +67,10 @@ export function Editor() {
             <ResizablePanel
               id='inspector'
               defaultSize='24%'
-              minSize='20%'
-              maxSize='27%'
+              // In pixels, so a window scaled to 150% still gives the tabs room; it can be
+              // dragged wider than before for the same reason.
+              minSize='340px'
+              maxSize='36%'
               collapsible
               collapsedSize='4%'
               className='min-h-0 overflow-hidden border-l border-border/40 bg-[var(--surface-panel)]'
