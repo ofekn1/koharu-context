@@ -9,7 +9,7 @@ use std::{
     sync::{Arc, OnceLock},
 };
 
-use anyhow::{Context as _, Result, anyhow, bail};
+use anyhow::{Context as _, Result, anyhow, bail, ensure};
 use cfmt::{
     after_write, agent,
     flags::{self, Check, LineFlag},
@@ -21,7 +21,7 @@ use cfmt::{
     names::{self, Unlisted},
     overflow::{self, Misfit},
     runs::{ChapterTranslation, Runs, split_ref},
-    send::{self, Chapter, ChapterBlock, SendChoice, SendModel, ShownModels, Source},
+    send::{self, Chapter, ChapterBlock, NeedsOcr, SendChoice, SendModel, ShownModels, Source},
     series::{Character, Series},
     stale,
     tags::{self, PageBlocks, TagEdit},
@@ -600,6 +600,75 @@ pub(crate) async fn open_chapter(project: &CurrentProject) -> Result<OpenChapter
     })
 }
 
+/// A chapter being read: the open one, as the window holds it, or another of a series, read from
+/// its saved project without opening it, so the window keeps showing what it shows.
+pub(crate) struct ChapterRead {
+    pub(crate) series: Series,
+    pub(crate) chapter: String,
+    pub(crate) snapshot: koharu_scene::Snapshot,
+    /// A closed chapter's project, held open (its lock taken) while it's read.
+    _saved: Option<koharu_scene::Session>,
+}
+
+/// The open project's snapshot as the window holds it, with the series and chapter it is when
+/// it's a chapter of a series; `None` with no project open.
+pub(crate) async fn open_snapshot(
+    project: &CurrentProject,
+) -> Option<(koharu_scene::Snapshot, Option<(String, String)>)> {
+    let project = project.project.lock().await;
+    project
+        .as_ref()
+        .map(|project| (project.snapshot(), chapter_of(project.session.project_id())))
+}
+
+/// The chapter `chapter` of `series` to read, either left out for the open chapter's. A chapter
+/// with no series is the open chapter's series'.
+pub(crate) async fn chapter_read(
+    project: &CurrentProject,
+    series: Option<String>,
+    chapter: Option<String>,
+) -> Result<ChapterRead> {
+    let open = open_snapshot(project).await;
+    let open_chapter = open.as_ref().and_then(|(_, of)| of.clone());
+    let series_id = series
+        .or_else(|| open_chapter.as_ref().map(|(series, _)| series.clone()))
+        .context("no chapter of a series is open: give a series")?;
+    let library = series::library()?;
+    let loaded = library.load(&series_id)?;
+    let chapter_id = match chapter {
+        Some(chapter) => chapter,
+        None => match &open_chapter {
+            Some((open_series, open_chapter)) if *open_series == series_id => open_chapter.clone(),
+            _ => bail!("give a chapter of {series_id}: it isn't the open chapter's series"),
+        },
+    };
+    if open_chapter.as_ref() == Some(&(series_id.clone(), chapter_id.clone())) {
+        let (snapshot, _) = open.context("the open chapter closed")?;
+        return Ok(ChapterRead {
+            series: loaded,
+            chapter: chapter_id,
+            snapshot,
+            _saved: None,
+        });
+    }
+    let entry = loaded
+        .chapters
+        .iter()
+        .find(|entry| entry.id == chapter_id)
+        .with_context(|| format!("{series_id} has no chapter {chapter_id}"))?;
+    let path = library.project_path(&loaded, entry)?;
+    ensure!(path.is_dir(), "chapter {chapter_id} has no pages yet");
+    let saved = koharu_scene::Session::open(&path)
+        .await
+        .with_context(|| format!("failed to open {}", path.display()))?;
+    Ok(ChapterRead {
+        series: loaded,
+        chapter: chapter_id,
+        snapshot: saved.snapshot(),
+        _saved: Some(saved),
+    })
+}
+
 /// A character or term of the series, as the Send panel lists it to pick what goes out.
 #[derive(Clone, Debug, Serialize, Type)]
 pub struct GlossaryEntry {
@@ -644,9 +713,12 @@ pub struct ChapterSend {
     pub chapter: String,
     #[specta(type = f64)]
     pub blocks: usize,
-    /// Blocks Send translates: the rest are `not_text` or have Translate off.
+    /// Blocks Send translates: the rest are `not_text`, have Translate off or have no Japanese.
     #[specta(type = f64)]
     pub sent: usize,
+    /// Text layers Send would translate but leaves out, having no Japanese and holding no text the
+    /// user, an agent or a run wrote: their pages need OCR.
+    pub no_japanese: Vec<NeedsOcr>,
     #[specta(type = f64)]
     pub reviewed: usize,
     /// Lines Send translates that carry a who's who tag: a speaker, who it's spoken to or who it
@@ -655,7 +727,7 @@ pub struct ChapterSend {
     pub whos_who: usize,
     /// The series' characters and terms, in its order.
     pub glossary: Vec<GlossaryEntry>,
-    /// Send sends the series' summary, notes and style rules: the series' switch.
+    /// Send sends the series' summary, translation notes and style rules: the series' switch.
     pub series_text: bool,
     /// Words in the chapter's Japanese that look like names or terms but aren't in the glossary
     ///, on the most lines first.
@@ -697,14 +769,14 @@ fn summary(run: String, translation: &ChapterTranslation, blocks: &[ChapterBlock
     }
 }
 
-/// The lines Send translates that carry a who's who tag: a speaker, who it's spoken to or who it
+/// The lines Send sends that carry a who's who tag: a speaker, who it's spoken to or who it
 /// talks about.
 fn whos_who_lines(blocks: &[ChapterBlock]) -> usize {
     blocks
         .iter()
         .filter(|block| {
             let tags = &block.tags;
-            block.sent()
+            block.goes_out()
                 && (tags
                     .speaker
                     .as_deref()
@@ -713,6 +785,18 @@ fn whos_who_lines(blocks: &[ChapterBlock]) -> usize {
                     || !tags.refers_to.is_empty())
         })
         .count()
+}
+
+/// The text layers Send would translate but leaves out, having no Japanese, that need OCR.
+fn no_japanese(blocks: &[ChapterBlock]) -> Vec<NeedsOcr> {
+    blocks
+        .iter()
+        .filter(|block| block.sent() && block.needs_ocr())
+        .map(|block| NeedsOcr {
+            layer: block.layer,
+            page: block.page,
+        })
+        .collect()
 }
 
 /// What the Chapter tab shows about Send. Free: it reads the project and the runs folder only.
@@ -768,7 +852,8 @@ pub(crate) async fn get_chapter_send(
         series: series.clone(),
         chapter: chapter.clone(),
         blocks: open.blocks.len(),
-        sent: open.blocks.iter().filter(|block| block.sent()).count(),
+        sent: open.blocks.iter().filter(|block| block.goes_out()).count(),
+        no_japanese: no_japanese(&open.blocks),
         reviewed: open
             .blocks
             .iter()
@@ -799,8 +884,13 @@ pub(crate) async fn get_chapter_send(
 /// What Send's panel warns about before a Send, for an agent: the MCP server's
 /// `read_send_warnings`. The window counts its warnings from [`ChapterSend`]; this is the same
 /// reads, with the lines each warning is about, by `read_chapter`'s page labels and block numbers.
-pub(crate) async fn send_warnings(project: &CurrentProject) -> Result<serde_json::Value> {
-    let open = open_chapter(project).await?;
+pub(crate) async fn send_warnings(
+    project: &CurrentProject,
+    series: Option<String>,
+    chapter: Option<String>,
+) -> Result<serde_json::Value> {
+    let open = chapter_read(project, series, chapter).await?;
+    let blocks = send::blocks(&open.snapshot)?;
     let read = agent::read(&open.snapshot, &[])?;
     let place = |layer: EntityId| {
         read.iter().find_map(|page| {
@@ -813,7 +903,7 @@ pub(crate) async fn send_warnings(project: &CurrentProject) -> Result<serde_json
             }))
         })
     };
-    let appearances = send::appearances(&open.series, &open.blocks);
+    let appearances = send::appearances(&open.series, &blocks);
     let no_english = |id: &String, japanese: &[String], english: &Option<String>| {
         let lines = appearances.get(id).copied().unwrap_or(0);
         (lines > 0
@@ -834,15 +924,15 @@ pub(crate) async fn send_warnings(project: &CurrentProject) -> Result<serde_json
                 .filter_map(|t| no_english(&t.id, &t.source_ja, &t.english)),
         )
         .collect::<Vec<_>>();
-    let names_not_in_glossary = names::unlisted_on(&open.series, &open.blocks)
+    let names_not_in_glossary = names::unlisted_on(&open.series, &blocks)
         .into_iter()
-        .map(|(word, blocks)| {
+        .map(|(word, on)| {
             serde_json::json!({
                 "japanese": word.japanese,
                 "honorific": word.honorific,
-                "lines": blocks
+                "lines": on
                     .into_iter()
-                    .filter_map(|index| place(open.blocks[index].layer))
+                    .filter_map(|index| place(blocks[index].layer))
                     .collect::<Vec<_>>(),
             })
         })
@@ -852,13 +942,17 @@ pub(crate) async fn send_warnings(project: &CurrentProject) -> Result<serde_json
     for flag in lines().flat_map(|line| &line.flagged) {
         *flagged.entry(flag.check.name()).or_default() += 1;
     }
-    let whos_who = whos_who_lines(&open.blocks);
+    let whos_who = whos_who_lines(&blocks);
     Ok(serde_json::json!({
         "series": open.series.series,
         "chapter": open.chapter,
         "revision": open.snapshot.revision(),
-        "lines": open.blocks.len(),
-        "send_lines": open.blocks.iter().filter(|block| block.sent()).count(),
+        "lines": blocks.len(),
+        "send_lines": blocks.iter().filter(|block| block.goes_out()).count(),
+        "no_japanese": no_japanese(&blocks)
+            .into_iter()
+            .filter_map(|line| place(line.layer))
+            .collect::<Vec<_>>(),
         "names_without_english": names_without_english,
         "names_not_in_glossary": names_not_in_glossary,
         "unreviewed": lines().filter(|line| !line.reviewed).count(),
@@ -939,7 +1033,7 @@ pub(crate) async fn list_send_models() -> std::result::Result<Vec<SendChoice>, E
             }));
         }
     }
-    choices.extend(found_models().await?);
+    choices.extend(found_models().await?.0);
     choices.retain(|choice| shown.shows(&choice.model));
     Ok(choices)
 }
@@ -951,35 +1045,61 @@ pub struct ModelSwitch {
     pub shown: bool,
 }
 
+/// *Choose models*' list: every model the picker could show, and the sources whose list didn't
+/// load, so a failed list isn't taken for a missing key.
+#[derive(Clone, Debug, Serialize, Type)]
+pub struct ModelSwitches {
+    pub switches: Vec<ModelSwitch>,
+    pub failed: Vec<SourceFailure>,
+}
+
+/// A source whose model list didn't load, and why.
+#[derive(Clone, Debug, Serialize, Type)]
+pub struct SourceFailure {
+    pub source: Source,
+    pub error: String,
+}
+
 /// Every model the picker could show, each with whether it does: with OpenRouter's key, Send's
 /// preselected models then every other model OpenRouter's public list has, by name; then the
 /// models found on this PC and on the user's keys. Free, as the picker's list is.
 #[tauri::command]
 #[specta::specta]
-pub(crate) async fn list_model_switches() -> std::result::Result<Vec<ModelSwitch>, Error> {
+pub(crate) async fn list_model_switches() -> std::result::Result<ModelSwitches, Error> {
     let shown = shown_models()?;
     let mut choices = Vec::new();
+    let mut failed = Vec::new();
     if has_openrouter_key()? {
         choices.extend(SendModel::cloud_choices());
-        let mut rest = OpenRouter::new(None, Budget::new(0.0))?
-            .list()
-            .await
-            .context("OpenRouter's model list didn't load")?
-            .into_iter()
-            .filter(|(id, _)| !SendModel::preselected(id))
-            .map(|(id, name)| openrouter_choice(id, name))
-            .collect::<Vec<_>>();
-        rest.sort_by_key(|choice| choice.name.to_lowercase());
-        choices.extend(rest);
+        match OpenRouter::new(None, Budget::new(0.0))?.list().await {
+            Ok(listed) => {
+                let mut rest = listed
+                    .into_iter()
+                    .filter(|(id, _)| !SendModel::preselected(id))
+                    .map(|(id, name)| openrouter_choice(id, name))
+                    .collect::<Vec<_>>();
+                rest.sort_by_key(|choice| choice.name.to_lowercase());
+                choices.extend(rest);
+            }
+            Err(error) => failed.push(SourceFailure {
+                source: Source::OpenRouter,
+                error: format!("{error:#}"),
+            }),
+        }
     }
-    choices.extend(found_models().await?);
-    Ok(choices
-        .into_iter()
-        .map(|choice| ModelSwitch {
-            shown: shown.shows(&choice.model),
-            choice,
-        })
-        .collect())
+    let (found, found_failed) = found_models().await?;
+    choices.extend(found);
+    failed.extend(found_failed);
+    Ok(ModelSwitches {
+        switches: choices
+            .into_iter()
+            .map(|choice| ModelSwitch {
+                shown: shown.shows(&choice.model),
+                choice,
+            })
+            .collect(),
+        failed,
+    })
 }
 
 /// Shows or hides a model in the picker, and saves the choice.
@@ -1040,23 +1160,12 @@ fn openrouter_choice(model: String, name: String) -> SendChoice {
 /// its LLM providers list on the user's keys: each lists none without its key. OpenRouter's are
 /// Send's own list, and the translation services (DeepL, Google Cloud Translation, Caiyun) take no
 /// prompt, so a Send can't run on them.
-async fn found_models() -> Result<Vec<SendChoice>> {
+async fn found_models() -> Result<(Vec<SendChoice>, Vec<SourceFailure>)> {
+    let listed = Translator::models().await?;
     let mut choices = Vec::new();
-    for model in Translator::models().await? {
-        let source = match model.provider {
-            Provider::LmStudio => Source::LmStudio,
-            Provider::OpenAiCompatible => Source::Ollama,
-            Provider::Gemini => Source::Gemini,
-            Provider::OpenAi => Source::OpenAi,
-            Provider::Claude => Source::Claude,
-            Provider::Grok => Source::Grok,
-            Provider::DeepSeek => Source::DeepSeek,
-            Provider::MiniMax => Source::MiniMax,
-            Provider::Local
-            | Provider::OpenRouter
-            | Provider::DeepL
-            | Provider::GoogleCloudTranslation
-            | Provider::Caiyun => continue,
+    for model in listed.models {
+        let Some(source) = send_source(model.provider) else {
+            continue;
         };
         let Some(key) = model.model else { continue };
         choices.push(SendChoice {
@@ -1068,7 +1177,37 @@ async fn found_models() -> Result<Vec<SendChoice>> {
             name: model.name,
         });
     }
-    Ok(choices)
+    let failed = listed
+        .failed
+        .into_iter()
+        .filter_map(|failure| {
+            Some(SourceFailure {
+                source: send_source(failure.provider)?,
+                error: failure.error,
+            })
+        })
+        .collect();
+    Ok((choices, failed))
+}
+
+/// The Send source an upstream provider's models come from. None for the ones Send doesn't take
+/// models from: OpenRouter has Send's own listing, and the rest aren't chat models.
+pub(crate) fn send_source(provider: Provider) -> Option<Source> {
+    Some(match provider {
+        Provider::LmStudio => Source::LmStudio,
+        Provider::OpenAiCompatible => Source::Ollama,
+        Provider::Gemini => Source::Gemini,
+        Provider::OpenAi => Source::OpenAi,
+        Provider::Claude => Source::Claude,
+        Provider::Grok => Source::Grok,
+        Provider::DeepSeek => Source::DeepSeek,
+        Provider::MiniMax => Source::MiniMax,
+        Provider::Local
+        | Provider::OpenRouter
+        | Provider::DeepL
+        | Provider::GoogleCloudTranslation
+        | Provider::Caiyun => return None,
+    })
 }
 
 /// A local server as upstream's provider settings have it: its address and its optional key.
@@ -1157,7 +1296,7 @@ pub(crate) async fn prices(model: &SendModel) -> Result<ModelInfo> {
         source => {
             hosted(source, Budget::new(0.0))?
                 .model_info(&model.id())
-                .await?
+                .await
         }
     })
 }
@@ -1254,6 +1393,7 @@ pub(crate) async fn send_chapter(
     project: State<'_, CurrentProject>,
 ) -> std::result::Result<SendDone, Error> {
     let control = take_send_slot(cap_usd)?;
+    let _awake = koharu_runtime::keep_awake();
     let result = async {
         let open = open_chapter(&project).await?;
         let chapter = chapter_to_send(&open, &glossary)?;
@@ -1279,7 +1419,7 @@ pub(crate) async fn send_chapter(
             }
             source if !source.local() => {
                 let mut client = hosted(source, Budget::new(cap))?;
-                let info = client.model_info(&model.id()).await?;
+                let info = client.model_info(&model.id()).await;
                 let stage1 = prepare()?;
                 let sent =
                     send::send(&mut client, &info, &model, cap, runs, &chapter, &control).await?;

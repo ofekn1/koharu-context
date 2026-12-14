@@ -7,6 +7,7 @@ import { I18nextProvider } from 'react-i18next'
 
 import { StartupView } from '@/components/app/StartupView'
 import ClientOnly from '@/components/ClientOnly'
+import { refreshSeries } from '@/components/series/api'
 import { refreshTranslationModels } from '@/lib/backend'
 import i18n from '@/lib/i18n'
 import { pageKey, pagesKey, projectKey, queryClient, refresh } from '@/lib/queries'
@@ -78,6 +79,8 @@ export function Providers({ children }: { children: ReactNode }) {
               queryClient.setQueryData(pageKey, null)
             }
           }),
+          // Fork: a series an agent changed over MCP, shown at once on the series home.
+          channel<string>((series) => void refreshSeries(series).catch(() => undefined)),
         )
         .then((state) => {
           if (lifecycle.active) receiveStartupState(state)

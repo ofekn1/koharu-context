@@ -13,6 +13,7 @@ use cfmt::{
 use koharu_desktop::Desktop;
 use koharu_rasterizer::RasterOptions;
 use koharu_scene::EntityId;
+use koharu_translator::Translator;
 use serde::Serialize;
 use specta::Type;
 use tauri::State;
@@ -22,7 +23,7 @@ use super::{
     canvas::CanvasChannel,
     chapter::{
         OpenChapter, SENDING, SendSettings, WriteDone, hosted, local_server, open_chapter,
-        openrouter_key, prices, take_send_slot, write_run,
+        openrouter_key, prices, send_source, take_send_slot, write_run,
     },
     project::CurrentProject,
 };
@@ -109,10 +110,27 @@ fn ask_with(open: &OpenChapter, id: Option<&str>, setup: Setup) -> Result<Ask> {
 }
 
 /// Whether `model` reads images, for Ask's page switch: as the server on this PC says, or as
-/// OpenRouter's public list has it, which the hosted APIs' models are listed in too. Free.
+/// OpenRouter's public list has it, which the hosted APIs' models are listed in too. An unpriced
+/// hosted model isn't in that list, so its provider's own model list says. Free.
 async fn reads_images(model: &SendModel, info: &ModelInfo) -> Result<ReadsImages> {
     Ok(if model.source.local() {
         local_server(model.source)?.reads_images(&model.model).await
+    } else if info.unpriced.is_some() {
+        let listed = Translator::models()
+            .await?
+            .models
+            .into_iter()
+            .find(|listed| {
+                send_source(listed.provider) == Some(model.source)
+                    && listed.model.as_deref() == Some(model.model.as_str())
+            });
+        match listed {
+            Some(listed) if listed.vision => ReadsImages::YES,
+            Some(_) => ReadsImages::no("Its provider's model list says it reads only text."),
+            None => ReadsImages::no(
+                "Neither OpenRouter's list nor its provider's has this model, so it isn't known whether it reads images.",
+            ),
+        }
     } else {
         info.reads_images()
     })
@@ -198,8 +216,9 @@ pub(crate) async fn ask(
             }
             source if !source.local() => {
                 let mut client = hosted(source, Budget::new(cap_usd))?;
-                let info = client.model_info(&model.id()).await?;
-                reply!(&mut client, &info, info.reads_images())?;
+                let info = client.model_info(&model.id()).await;
+                let reads = reads_images(&model, &info).await?;
+                reply!(&mut client, &info, reads)?;
             }
             source => {
                 let mut client = local_server(source)?;

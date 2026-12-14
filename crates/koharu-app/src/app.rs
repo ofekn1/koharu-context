@@ -8,7 +8,7 @@ use crate::commands::{
     canvas::CanvasChannel,
     lifecycle::{
         Download, DownloadChannel, DownloadState, Initialization, ModelResources, ProjectChannel,
-        ResourceChannel,
+        ResourceChannel, SeriesChannel,
     },
     processing::{JobChannel, Processing},
     project::{CurrentProject, ProjectLibrary},
@@ -168,6 +168,7 @@ pub fn run(context: tauri::Context<CefRuntime>) -> Result<()> {
             application.manage(DownloadChannel::default());
             application.manage(ResourceChannel::default());
             application.manage(ProjectChannel::default());
+            application.manage(SeriesChannel::default());
             application.manage(Initialization::default());
 
             let handle = application.handle().clone();
@@ -308,10 +309,11 @@ pub fn run(context: tauri::Context<CefRuntime>) -> Result<()> {
             Ok(())
         })
         .on_window_event(|window, event| {
-            if matches!(
-                event,
-                WindowEvent::CloseRequested { .. } | WindowEvent::Destroyed
-            ) {
+            // Fork: when the main window is destroyed, not when its close is asked for. The page
+            // can turn a close down (it asks first about unsaved series edits), and a turned-down
+            // close must leave every job, agent run and the MCP server running. The gallery's
+            // sign-in and check windows close on their own and stop nothing.
+            if window.label() == "main" && matches!(event, WindowEvent::Destroyed) {
                 let processing = window.state::<Processing>();
                 for stop in processing.stops.lock().values() {
                     stop.stop();
@@ -321,8 +323,6 @@ pub fn run(context: tauri::Context<CefRuntime>) -> Result<()> {
                 window.state::<AgentState>().cancel_all();
                 // Fork: the MCP server stops with the app, a run it started included.
                 window.state::<crate::commands::mcp::McpServer>().shutdown();
-            }
-            if matches!(event, WindowEvent::Destroyed) {
                 tracing::info!(
                     target: "koharu_metrics",
                     metric = "app_closed",

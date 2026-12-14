@@ -72,6 +72,20 @@
   --shadow-floating: 0 14px 34px rgb(0 0 0 / 0.52), 0 2px 8px rgb(0 0 0 / 0.35);
 }
 
+/* Fork: Noto Sans CJK draws `…` at mid-height, as Japanese sets it. An English title cut short
+ * by `truncate` or `line-clamp` reads better with the dots on the baseline, so this face takes
+ * only U+2026 from the system's Latin font, and `latin-ellipsis` puts it first. Japanese text keeps
+ * its own ellipsis. */
+@font-face {
+  font-family: 'Latin Ellipsis';
+  src: local('Segoe UI'), local('Helvetica Neue'), local('Helvetica'), local('Arial');
+  unicode-range: U+2026;
+}
+
+@utility latin-ellipsis {
+  font-family: 'Latin Ellipsis', var(--font-noto-sans-cjk), ui-sans-serif, system-ui, sans-serif;
+}
+
 @layer base {
   html,
   body {

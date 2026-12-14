@@ -11,7 +11,7 @@ import {
   type EntityId,
   type GlossaryEntry,
   type KeyInfo,
-  type ModelSwitch,
+  type ModelSwitches,
   type RunSummary,
   type SendDone,
   type SendModel,
@@ -127,12 +127,17 @@ export function useModelSwitches(open: boolean) {
  * save, which `call` reports, turns the switch back. */
 export async function setModelShown(model: SendModel, shown: boolean): Promise<void> {
   const flip = (to: boolean) =>
-    queryClient.setQueryData<ModelSwitch[]>(switchesKey, (switches) =>
-      switches?.map((entry) =>
-        entry.choice.model.source === model.source && entry.choice.model.model === model.model
-          ? { ...entry, shown: to }
-          : entry,
-      ),
+    queryClient.setQueryData<ModelSwitches>(
+      switchesKey,
+      (listed) =>
+        listed && {
+          ...listed,
+          switches: listed.switches.map((entry) =>
+            entry.choice.model.source === model.source && entry.choice.model.model === model.model
+              ? { ...entry, shown: to }
+              : entry,
+          ),
+        },
     )
   flip(shown)
   try {

@@ -101,51 +101,61 @@ pub(super) async fn models(client: &Client) -> Result<Vec<Model>> {
     let Some(api_key) = koharu_secrets::get("openrouter")? else {
         return Ok(Vec::new());
     };
-    let discovered: Result<ModelsResponse> = super::send_json(
+    let response: ModelsResponse = super::send_json(
         "openrouter",
         client.get(MODELS_URL).bearer_auth(api_key.expose_secret()),
     )
-    .await;
-    Ok(match discovered {
-        Ok(discovered) => discovered
-            .data
-            .into_iter()
-            .map(|model| Model {
-                provider: Provider::OpenRouter,
-                name: model.name,
-                model: Some(model.id),
-                quantizations: Vec::new(),
-                vision: model
-                    .architecture
-                    .input_modalities
-                    .iter()
-                    .any(|modality| modality == "image"),
-                reasoning: model.reasoning.is_some()
-                    || model
-                        .supported_parameters
-                        .iter()
-                        .any(|parameter| parameter == "reasoning"),
-            })
-            .collect(),
-        Err(error) => {
-            tracing::warn!(%error, "failed to list OpenRouter models");
-            Vec::new()
-        }
-    })
+    .await?;
+    Ok(response
+        .data
+        .into_iter()
+        .map(|model| Model {
+            provider: Provider::OpenRouter,
+            vision: model.vision(),
+            reasoning: model.reasoning(),
+            name: model.name.unwrap_or_else(|| model.id.clone()),
+            model: Some(model.id),
+            quantizations: Vec::new(),
+        })
+        .collect())
 }
 
 #[derive(Deserialize)]
 struct ModelsResponse {
+    #[serde(deserialize_with = "super::readable_entries")]
     data: Vec<ListedModel>,
 }
 
+// Fork: only the ID is required. A model without a name goes by its ID, and one without an
+// architecture or supported parameters reads as text only, without reasoning (see
+// `super::readable_entries`).
 #[derive(Deserialize)]
 struct ListedModel {
     id: String,
-    name: String,
-    architecture: Architecture,
+    name: Option<String>,
+    architecture: Option<Architecture>,
+    #[serde(default)]
     supported_parameters: Vec<String>,
     reasoning: Option<ReasoningCapabilities>,
+}
+
+impl ListedModel {
+    fn vision(&self) -> bool {
+        self.architecture.as_ref().is_some_and(|architecture| {
+            architecture
+                .input_modalities
+                .iter()
+                .any(|modality| modality == "image")
+        })
+    }
+
+    fn reasoning(&self) -> bool {
+        self.reasoning.is_some()
+            || self
+                .supported_parameters
+                .iter()
+                .any(|parameter| parameter == "reasoning")
+    }
 }
 
 #[derive(Deserialize)]
@@ -153,6 +163,7 @@ struct ReasoningCapabilities {}
 
 #[derive(Deserialize)]
 struct Architecture {
+    #[serde(default)]
     input_modalities: Vec<String>,
 }
 
@@ -268,6 +279,30 @@ mod tests {
         .unwrap();
         assert!(response.data[0].reasoning.is_some());
         assert!(response.data[1].reasoning.is_none());
+    }
+
+    #[test]
+    fn reads_model_list_with_entries_missing_optional_fields() {
+        let response: ModelsResponse = serde_json::from_value(serde_json::json!({
+            "data": [
+                { "id": "provider/bare-model" },
+                { "name": "No ID" },
+                {
+                    "id": "provider/vision-model",
+                    "architecture": { "input_modalities": ["text", "image"] }
+                }
+            ]
+        }))
+        .unwrap();
+        let ids = response
+            .data
+            .iter()
+            .map(|model| model.id.as_str())
+            .collect::<Vec<_>>();
+        assert_eq!(ids, ["provider/bare-model", "provider/vision-model"]);
+        assert!(response.data[0].name.is_none());
+        assert!(!response.data[0].vision() && !response.data[0].reasoning());
+        assert!(response.data[1].vision());
     }
 
     #[test]

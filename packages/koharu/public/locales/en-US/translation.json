@@ -8,6 +8,7 @@
   "activity": {
     "dismiss": "Dismiss",
     "downloadFailed": "Download failed.",
+    "downloaded": "{{completed}} of {{total}}",
     "downloadingFiles": "Downloading {{count}} files",
     "downloadingFiles_one": "Downloading {{count}} file",
     "downloadingFiles_other": "Downloading {{count}} files",
@@ -16,7 +17,9 @@
     "processing": "Processing",
     "processingFailed": "Processing failed.",
     "stop": "Stop",
-    "title": "Activity"
+    "timeLeft": "about {{time}} left",
+    "title": "Activity",
+    "waitingForConnection": "Waiting for the connection…"
   },
   "agent": {
     "account": "ChatGPT account",
@@ -227,6 +230,7 @@
       "group": "Group",
       "image": "Image",
       "paint": "Paint",
+      "soundEffect": "Sound effect",
       "text": "Text",
       "textGroup": "Text group"
     },
@@ -409,6 +413,9 @@
         "negativePrompt": "Negative prompt",
         "panelThreshold": "Panel threshold",
         "prompt": "Prompt",
+        "soundEffectThreshold": "Sound effect threshold",
+        "soundEffects": "Find sound effects",
+        "soundEffectsDescription": "Give each sound effect its own block, tagged SFX, and erase it in cleanup. Erasing a big sound effect drawn over detailed art can leave a smear.",
         "textThreshold": "Text threshold"
       },
       "processing": "Processing",
@@ -458,6 +465,7 @@
     },
     "title": "Settings",
     "translation": {
+      "builtInNote": "These settings are for Koharu's built-in translation, a quick first pass. The real translation is done by Send in the Chapter tab, which follows each series' Characters & Terms and style rules.",
       "description": "Choose any configured provider model, then apply one shared set of translation and generation options.",
       "instructionsDescription": "Names, tone, terminology, or formatting guidance.",
       "instructionsLabel": "Translation instructions",

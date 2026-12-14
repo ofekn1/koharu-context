@@ -49,12 +49,29 @@ const MIN_EXTREME_COLOR_PIXELS: u32 = 4;
 const MIN_MEASURED_STROKE_WIDTH: u8 = 2;
 const DIALOGUE_MASK_CONTAINMENT_THRESHOLD: f32 = 0.9;
 
+/// Fork: the checkpoint's label for a sound effect.
+const SOUND_EFFECT: &str = "onomatopoeia";
+
+/// Fork: the text role Detect gives a sound effect's block, which the Review tags read as *sfx*.
+pub const SOUND_EFFECT_ROLE: &str = "cfmt.text.sfx";
+
+/// Fork: the lowest confidence a sound effect keeps unless the settings set one. The checkpoint
+/// recommends 0.2, but upstream found most sound effects under 0.4 were drawn marks, such as anger
+/// veins and motion lines (`ONOMATOPOEIA_THRESHOLD` in upstream's `koharu_layout_highres`, 6403f34).
+/// On a 6-chapter test sample (213 pages), 0.4 kept 458 of the 907 found at 0.2.
+const SOUND_EFFECT_THRESHOLD: f32 = 0.4;
+
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize, Type)]
 #[serde(default)]
 pub struct KoharuLayoutRFDetrSeg2XLConfig {
     pub text_threshold: Option<f32>,
     pub bubble_threshold: Option<f32>,
     pub panel_threshold: Option<f32>,
+    /// Fork: whether each sound effect gets a block, tagged *sfx*, and is erased in cleanup, as
+    /// upstream's Onomatopoeia setting (6403f34). Off, Detect keeps none.
+    pub sound_effects: bool,
+    /// Fork: the lowest confidence a sound effect keeps, or [`SOUND_EFFECT_THRESHOLD`].
+    pub sound_effect_threshold: Option<f32>,
 }
 
 pub(super) struct Processor {
@@ -70,6 +87,7 @@ impl Processor {
             ("text", &mut settings.text_threshold),
             ("bubble", &mut settings.bubble_threshold),
             ("panel", &mut settings.panel_threshold),
+            ("sound effect", &mut settings.sound_effect_threshold),
         ] {
             // A stored threshold is only a preference; refusing to start over one
             // leaves the application unusable until the file is edited by hand.
@@ -147,6 +165,14 @@ impl Model {
         thresholds.text = config.text_threshold.unwrap_or(thresholds.text);
         thresholds.bubble = config.bubble_threshold.unwrap_or(thresholds.bubble);
         thresholds.panel = config.panel_threshold.unwrap_or(thresholds.panel);
+        // No score is above 1, so a threshold of 1 keeps no sound effect.
+        thresholds.onomatopoeia = if config.sound_effects {
+            config
+                .sound_effect_threshold
+                .unwrap_or(SOUND_EFFECT_THRESHOLD)
+        } else {
+            1.0
+        };
         Ok(Self {
             network: Arc::new(Mutex::new(network)),
             thresholds,
@@ -189,6 +215,7 @@ struct DetectedText<'a> {
     bounds: [f32; 4],
     content: EntityId,
     layer: EntityId,
+    sound_effect: bool,
 }
 
 enum RegionOutput<'a> {
@@ -300,7 +327,7 @@ fn write_regions<'a>(
     let inferred = detections
         .par_iter()
         .map(|detection| {
-            (detection.label == "text")
+            is_lettering(&detection.label)
                 .then(|| infer_typography(image, detection))
                 .flatten()
         })
@@ -345,7 +372,7 @@ fn write_region<'a>(
     let kind = region_kind(&detection.label)?;
     let geometry = if detection.label == "bubble" {
         mask_geometry(&detection.mask).unwrap_or_else(|| rectangle_geometry(detection.bbox))
-    } else if detection.label == "text" {
+    } else if is_lettering(&detection.label) {
         inferred.map_or_else(
             || rectangle_geometry(detection.bbox),
             |typography| rotated_rectangle_geometry(detection.bbox, typography.angle_degrees),
@@ -375,7 +402,7 @@ fn write_region<'a>(
         },
     )
     .context("failed to set detection analysis")?;
-    if detection.label != "text" {
+    if !is_lettering(&detection.label) {
         return Ok(if detection.label == "bubble" {
             RegionOutput::Bubble(DetectedRegion {
                 entity,
@@ -398,7 +425,13 @@ fn write_region<'a>(
             angle_degrees: None,
         },
     )?;
-    write_text_role(edit, content, "dev.koharu.text.free-text", generation)
+    let sound_effect = detection.label == SOUND_EFFECT;
+    let role = if sound_effect {
+        SOUND_EFFECT_ROLE
+    } else {
+        "dev.koharu.text.free-text"
+    };
+    write_text_role(edit, content, role, generation)
         .context("failed to set the detected text role")?;
     edit.set(
         layer,
@@ -429,6 +462,7 @@ fn write_region<'a>(
         bounds: detection.bbox,
         content,
         layer,
+        sound_effect,
     }))
 }
 
@@ -442,7 +476,10 @@ fn link_dialogue_regions(
         if let Some(bubble) = bubble {
             edit.relate::<Inside>(text.entity, bubble.entity)?;
             edit.relate::<FlowsIn>(text.layer, bubble.entity)?;
-            write_text_role(edit, text.content, "dev.koharu.text.dialogue", generation)?;
+            // Fork: a sound effect in a bubble stays a sound effect.
+            if !text.sound_effect {
+                write_text_role(edit, text.content, "dev.koharu.text.dialogue", generation)?;
+            }
         } else {
             edit.relate::<FitsTo>(text.layer, text.entity)?;
         }
@@ -1377,9 +1414,9 @@ async fn write_mask(
         let radius = ((size.width.max(size.height) as f32 / 1024.0) * 6.0)
             .round()
             .clamp(1.0, 255.0) as u8;
-        closed_mask_for(detections, "text", size, radius)
+        closed_mask_for(detections, size, radius)
     } else {
-        mask_for(detections, "text", size)
+        mask_for(detections, size)
     };
     if let Some(bounds) = input.region {
         preserve_mask_outside_region(input, page, "text-mask", bounds, &mut mask).await?;
@@ -1442,7 +1479,7 @@ async fn preserve_mask_outside_region(
 
 fn region_kind(label: &str) -> Result<RegionKind> {
     RegionKind::new(match label {
-        "text" => TextRegion::KIND,
+        "text" | SOUND_EFFECT => TextRegion::KIND,
         "bubble" => BubbleRegion::KIND,
         "panel" => PanelRegion::KIND,
         _ => "dev.koharu.region.unknown",
@@ -1450,23 +1487,19 @@ fn region_kind(label: &str) -> Result<RegionKind> {
     .map_err(Into::into)
 }
 
-fn mask_for(detections: &[KoharuLayoutDetection], label: &str, size: ImageSize) -> GrayImage {
+/// The page's lettering, text and sound effects alike, as cleanup erases it.
+fn mask_for(detections: &[KoharuLayoutDetection], size: ImageSize) -> GrayImage {
     let mut mask = GrayImage::new(size.width, size.height);
-    for detection in detections.iter().filter(|value| value.label == label) {
+    for detection in detections.iter().filter(|value| is_lettering(&value.label)) {
         stamp_mask(&mut mask, &detection.mask, 0, 0);
     }
     mask
 }
 
-fn closed_mask_for(
-    detections: &[KoharuLayoutDetection],
-    label: &str,
-    size: ImageSize,
-    radius: u8,
-) -> GrayImage {
+fn closed_mask_for(detections: &[KoharuLayoutDetection], size: ImageSize, radius: u8) -> GrayImage {
     let masks = detections
         .iter()
-        .filter(|detection| detection.label == label)
+        .filter(|detection| is_lettering(&detection.label))
         .map(|detection| &detection.mask)
         .filter(|mask| valid_mask(mask) && mask.width > 0 && mask.height > 0)
         .collect::<Vec<_>>();
@@ -1637,7 +1670,12 @@ pub struct LayoutBox<'a> {
 impl<'a> From<&'a KoharuLayoutDetection> for LayoutBox<'a> {
     fn from(detection: &'a KoharuLayoutDetection) -> Self {
         Self {
-            label: &detection.label,
+            // Fork: a sound effect's block is a text region, which the order reads back as text.
+            label: if is_lettering(&detection.label) {
+                "text"
+            } else {
+                &detection.label
+            },
             bbox: detection.bbox,
             score: detection.score,
         }
@@ -1661,7 +1699,7 @@ fn non_maximum_suppression(detections: &mut Vec<KoharuLayoutDetection>, threshol
     let mut kept = Vec::with_capacity(detections.len());
     for candidate in detections.drain(..) {
         let suppressed = kept.iter().any(|existing: &KoharuLayoutDetection| {
-            existing.label == candidate.label
+            same_class(&existing.label, &candidate.label)
                 && intersection_over_union(existing.bbox, candidate.bbox) >= threshold
         });
         if !suppressed {
@@ -1669,6 +1707,19 @@ fn non_maximum_suppression(detections: &mut Vec<KoharuLayoutDetection>, threshol
         }
     }
     *detections = kept;
+}
+
+/// Fork: whether two labels are one kind for suppression. A text and a sound effect box on the same
+/// lettering would be two blocks of it; on the same 6-chapter sample, 36 of 458 sound effects at 0.4
+/// overlapped a text box by an IoU over 0.5.
+fn same_class(left: &str, right: &str) -> bool {
+    left == right || (is_lettering(left) && is_lettering(right))
+}
+
+/// Fork: whether a detection is lettering that gets a block: text, or a sound effect, which Detect
+/// keeps only when the settings ask for sound effects.
+fn is_lettering(label: &str) -> bool {
+    label == "text" || label == SOUND_EFFECT
 }
 
 fn sort_by_layout(detections: &mut Vec<KoharuLayoutDetection>, size: ImageSize) {
@@ -1981,16 +2032,17 @@ mod tests {
     };
     use koharu_ml::koharu_layout_rfdetr_seg_2xl::{KoharuLayoutDetection, KoharuLayoutMask};
     use koharu_scene::{
-        At, BubbleRegion, FitsTo, FlowsIn, Geometry, Inside, Origin, PageDraft, Session,
-        TextLayout, TextLayoutKind, TextRegion, Typography, WritingMode,
+        At, BubbleRegion, FitsTo, FlowsIn, Geometry, Inside, Origin, PageDraft, Region, RegionSpec,
+        Session, TextLayout, TextLayoutKind, TextRegion, TextRole, Typography, WritingMode,
     };
 
     use super::{
         DIALOGUE_MASK_CONTAINMENT_THRESHOLD, DetectedRegion, DetectedText, DetectionModel,
         ImageSize, KoharuLayoutRFDetrSeg2XLConfig, LayoutBox, MaskPixel, PageRegions, Processor,
-        RegionOutput, StageInput, StageProcessor, closed_mask_for, color_palette, generation,
-        infer_typography, layout_order, link_dialogue_regions, mask_containment, mask_for,
-        mask_geometry, non_maximum_suppression, normalize_text_color, write_region,
+        RegionOutput, SOUND_EFFECT_ROLE, StageInput, StageProcessor, closed_mask_for,
+        color_palette, generation, infer_typography, layout_order, link_dialogue_regions,
+        mask_containment, mask_for, mask_geometry, non_maximum_suppression, normalize_text_color,
+        write_region,
     };
 
     #[test]
@@ -2000,6 +2052,8 @@ mod tests {
                 text_threshold: Some(15.0),
                 bubble_threshold: Some(f32::NAN),
                 panel_threshold: Some(0.55),
+                sound_effects: true,
+                sound_effect_threshold: Some(-0.1),
             }),
             koharu_ml::Device::cpu(),
         );
@@ -2008,6 +2062,7 @@ mod tests {
         assert_eq!(settings.text_threshold, None);
         assert_eq!(settings.bubble_threshold, None);
         assert_eq!(settings.panel_threshold, Some(0.55));
+        assert_eq!(settings.sound_effect_threshold, None);
     }
 
     #[tokio::test]
@@ -2108,6 +2163,7 @@ mod tests {
                             bounds: [0.0, 0.0, 1.0, 1.0],
                             content,
                             layer,
+                            sound_effect: false,
                         }],
                     },
                     &generation,
@@ -2465,7 +2521,101 @@ mod tests {
     }
 
     #[test]
-    fn text_mask_excludes_onomatopoeia() {
+    fn a_sound_effect_on_a_text_box_is_one_block() {
+        let mut detections = vec![
+            detection("onomatopoeia", 0.75, [0.0, 0.0, 100.0, 100.0]),
+            detection("text", 0.3, [5.0, 5.0, 100.0, 100.0]),
+            detection("onomatopoeia", 0.5, [200.0, 0.0, 250.0, 50.0]),
+        ];
+
+        non_maximum_suppression(&mut detections, 0.5);
+
+        let kept = detections
+            .iter()
+            .map(|detection| (detection.label.as_str(), detection.score))
+            .collect::<Vec<_>>();
+        assert_eq!(kept, [("onomatopoeia", 0.75), ("onomatopoeia", 0.5)]);
+    }
+
+    #[tokio::test]
+    async fn a_sound_effect_in_a_bubble_is_a_text_block_with_the_sound_effect_role() {
+        let mut session = Session::memory().await.unwrap();
+        let generation = generation(super::PRODUCER, super::MODEL_ID).unwrap();
+        let mask = KoharuLayoutMask {
+            x: 30,
+            y: 30,
+            width: 1,
+            height: 1,
+            pixels: vec![u8::MAX],
+        };
+        let bubble_mask = KoharuLayoutMask {
+            x: 0,
+            y: 0,
+            width: 100,
+            height: 100,
+            pixels: vec![u8::MAX; 100 * 100],
+        };
+        let sound_effect = KoharuLayoutDetection {
+            label_id: 1,
+            label: "onomatopoeia".to_owned(),
+            score: 0.8,
+            bbox: [30.0, 30.0, 31.0, 31.0],
+            area: 1,
+            mask,
+        };
+        let mut ids = None;
+        let patch = session
+            .snapshot()
+            .patch(|edit| {
+                let page = edit.add_page(PageDraft::new("page", 100.0, 100.0), At::End)?;
+                let bubble = edit.add_analysis_region::<BubbleRegion>(
+                    page,
+                    At::End,
+                    &Geometry::rectangle(0.0, 0.0, 100.0, 100.0),
+                    None,
+                )?;
+                let RegionOutput::Text(text) =
+                    write_region(edit, page, &sound_effect, None, &generation).unwrap()
+                else {
+                    panic!("a sound effect gets a text block");
+                };
+                ids = Some((text.entity, text.content));
+                link_dialogue_regions(
+                    edit,
+                    &PageRegions {
+                        bubbles: vec![DetectedRegion {
+                            entity: bubble,
+                            mask: &bubble_mask,
+                            area: 100 * 100,
+                        }],
+                        texts: vec![text],
+                    },
+                    &generation,
+                )
+                .unwrap();
+                Ok(())
+            })
+            .unwrap();
+        let snapshot = session
+            .commit(
+                patch,
+                &koharu_scene::Cause::user("test"),
+                koharu_scene::Step::Own,
+            )
+            .await
+            .unwrap()
+            .snapshot;
+        let (region, content) = ids.unwrap();
+
+        let region = snapshot.component::<Region>(region).unwrap().unwrap();
+        assert_eq!(region.kind, TextRegion::kind());
+        assert_eq!(region.label.as_deref(), Some("onomatopoeia"));
+        let role = snapshot.component::<TextRole>(content).unwrap().unwrap();
+        assert_eq!(role.role, SOUND_EFFECT_ROLE);
+    }
+
+    #[test]
+    fn the_text_mask_takes_text_and_sound_effects() {
         let detection = |label: &str, x: u32, value: u8| KoharuLayoutDetection {
             label_id: 0,
             label: label.to_owned(),
@@ -2489,14 +2639,13 @@ mod tests {
 
         let mask = mask_for(
             &detections,
-            "text",
             ImageSize {
                 width: 4,
                 height: 1,
             },
         );
 
-        assert_eq!(mask.as_raw(), &[0, 255, 0, 0]);
+        assert_eq!(mask.as_raw(), &[255, 255, 0, 255]);
     }
 
     #[test]
@@ -2591,10 +2740,10 @@ mod tests {
             local(52, 40, 4, 3, vec![255; 12]),
         ];
         let radius = 3;
-        let page = mask_for(&detections, "text", size);
+        let page = mask_for(&detections, size);
         let expected = close(&dilate(&page, Norm::L2, radius), Norm::L2, radius);
 
-        assert_eq!(closed_mask_for(&detections, "text", size, radius), expected);
+        assert_eq!(closed_mask_for(&detections, size, radius), expected);
     }
 
     #[test]
@@ -2634,10 +2783,10 @@ mod tests {
                 });
             }
             let radius = (case % 5 + 1) as u8;
-            let page = mask_for(&detections, "text", size);
+            let page = mask_for(&detections, size);
             let expected = close(&dilate(&page, Norm::L2, radius), Norm::L2, radius);
             assert_eq!(
-                closed_mask_for(&detections, "text", size, radius),
+                closed_mask_for(&detections, size, radius),
                 expected,
                 "case {case}, radius {radius}"
             );

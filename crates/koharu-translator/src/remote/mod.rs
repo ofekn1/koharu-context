@@ -14,7 +14,7 @@ mod openrouter;
 use anyhow::Context;
 use futures::{FutureExt, future::BoxFuture, future::join_all};
 use reqwest::{Client, RequestBuilder, StatusCode};
-use serde::de::DeserializeOwned;
+use serde::{Deserialize, Deserializer, de::DeserializeOwned};
 
 pub use caiyun::CaiyunConfig;
 pub use claude::ClaudeConfig;
@@ -92,24 +92,48 @@ pub(crate) async fn translate(
     }
 }
 
-pub(crate) async fn models(client: &Client, providers: &ProvidersConfig) -> Vec<Model> {
-    let mut models = Vec::new();
-    let pending: Vec<BoxFuture<'_, Result<Vec<Model>>>> = vec![
-        openai::models(client).boxed(),
-        gemini::models(client).boxed(),
-        claude::models(client).boxed(),
-        grok::models(client).boxed(),
-        minimax::models(client).boxed(),
-        deepseek::models(client).boxed(),
-        openai_compatible::models(client, &providers.openai_compatible).boxed(),
-        openrouter::models(client).boxed(),
-        lm_studio::models(client, &providers.lm_studio).boxed(),
-        deepl::models().boxed(),
-        google_cloud::models().boxed(),
-        caiyun::models().boxed(),
+/// Every provider's models, and the providers whose list didn't load, each with its reason.
+pub(crate) async fn models(
+    client: &Client,
+    providers: &ProvidersConfig,
+) -> (Vec<Model>, Vec<ListFailure>) {
+    let pending: Vec<(Provider, BoxFuture<'_, Result<Vec<Model>>>)> = vec![
+        (Provider::OpenAi, openai::models(client).boxed()),
+        (Provider::Gemini, gemini::models(client).boxed()),
+        (Provider::Claude, claude::models(client).boxed()),
+        (Provider::Grok, grok::models(client).boxed()),
+        (Provider::MiniMax, minimax::models(client).boxed()),
+        (Provider::DeepSeek, deepseek::models(client).boxed()),
+        (
+            Provider::OpenAiCompatible,
+            openai_compatible::models(client, &providers.openai_compatible).boxed(),
+        ),
+        (Provider::OpenRouter, openrouter::models(client).boxed()),
+        (
+            Provider::LmStudio,
+            lm_studio::models(client, &providers.lm_studio).boxed(),
+        ),
+        (Provider::DeepL, deepl::models().boxed()),
+        (
+            Provider::GoogleCloudTranslation,
+            google_cloud::models().boxed(),
+        ),
+        (Provider::Caiyun, caiyun::models().boxed()),
     ];
-    for result in join_all(pending).await {
-        append_models(&mut models, result);
+    let (listing, pending): (Vec<_>, Vec<_>) = pending.into_iter().unzip();
+    let mut models = Vec::new();
+    let mut failed = Vec::new();
+    for (provider, result) in listing.into_iter().zip(join_all(pending).await) {
+        match result {
+            Ok(mut provider_models) => models.append(&mut provider_models),
+            Err(error) => {
+                // Fork: `{:#}` keeps the whole cause chain, so a decode failure names the field
+                // that broke, in the log and in Choose models.
+                let error = format!("{error:#}");
+                tracing::warn!(%provider, %error, "failed to list translation models");
+                failed.push(ListFailure { provider, error });
+            }
+        }
     }
     models.sort_by(|left, right| {
         left.provider
@@ -118,18 +142,37 @@ pub(crate) async fn models(client: &Client, providers: &ProvidersConfig) -> Vec<
             .then_with(|| left.model.cmp(&right.model))
     });
     models.dedup_by(|left, right| left.provider == right.provider && left.model == right.model);
-    models
+    (models, failed)
 }
 
-fn append_models(models: &mut Vec<Model>, result: Result<Vec<Model>>) {
-    match result {
-        Ok(mut provider_models) => models.append(&mut provider_models),
-        // Fork: `{:#}` logs the whole cause chain, so a decode failure names the field that broke.
-        Err(error) => tracing::warn!(
-            error = format!("{error:#}"),
-            "failed to list translation models"
-        ),
-    }
+/// A provider whose model list didn't load: its request failed, or its answer didn't decode.
+#[derive(Clone, Debug)]
+pub struct ListFailure {
+    pub provider: Provider,
+    pub error: String,
+}
+
+/// Reads a provider's model list entry by entry, skipping an entry that doesn't decode so one
+/// odd model can't hide the rest. Fork: the same leniency as upstream since 0.84, whose model
+/// listing (rig-core 0.47.1, `providers/gemini/model_listing.rs`) takes each model's ID and reads
+/// its other fields only when they are there; each provider's listed model keeps only the ID
+/// required for the same reason.
+pub(super) fn readable_entries<'de, D, T>(deserializer: D) -> std::result::Result<Vec<T>, D::Error>
+where
+    D: Deserializer<'de>,
+    T: DeserializeOwned,
+{
+    let entries = Vec::<serde_json::Value>::deserialize(deserializer)?;
+    Ok(entries
+        .into_iter()
+        .filter_map(|entry| match serde_json::from_value(entry) {
+            Ok(model) => Some(model),
+            Err(error) => {
+                tracing::warn!(%error, "skipped a model list entry that doesn't decode");
+                None
+            }
+        })
+        .collect())
 }
 
 pub(super) async fn send_json<T: DeserializeOwned>(

@@ -28,7 +28,9 @@ pub use request::{InpaintingMask, Operation, Request, StopToken};
 pub use resources::{DeviceResources, ResourceSnapshot};
 pub use scope::{Bounds, Scope};
 pub use stage::Stage;
-pub use stages::{Flux2KleinConfig, KoharuLayoutRFDetrSeg2XLConfig, RoremMixedConfig};
+pub use stages::{
+    Flux2KleinConfig, KoharuLayoutRFDetrSeg2XLConfig, RoremMixedConfig, SOUND_EFFECT_ROLE,
+};
 // Fork: Detect's reading order, for the fork's Read tool (cfmt::add_block) and cfmt::order.
 pub use stages::{LayoutBox, LayoutOrder, layout_order};
 // Fork: a second OCR engine's reading, for the fork's MCP `read_with`.

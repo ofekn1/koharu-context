@@ -31,6 +31,7 @@ import { plural } from './format'
 import { NewSeriesDialog } from './NewSeriesDialog'
 import { SeriesView } from './SeriesView'
 import { SfxEditor } from './SfxEditor'
+import { UnsavedDot } from './UnsavedClose'
 
 /** The fork's start page: the series and their chapters. Upstream's project list is one click away. */
 export function SeriesHome() {
@@ -142,7 +143,9 @@ function SeriesBrowser() {
               </p>
             </div>
           ) : (
-            <ul className='grid gap-0.5' aria-label='Series'>
+            <ul className='grid grid-cols-[minmax(0,1fr)] gap-0.5' aria-label='Series'>
+              {/* minmax(0, 1fr) so a row is as wide as the list, not its title: an auto
+                  column grows to the title's width and the scroll area clips it. */}
               {series.map((entry) => (
                 <li key={entry.id}>
                   <button
@@ -154,7 +157,7 @@ function SeriesBrowser() {
                         : 'hover:bg-foreground/[0.04]',
                     )}
                     onClick={() => !entry.error && select(entry.id)}
-                    title={entry.error ?? undefined}
+                    title={entry.error ?? entry.title}
                     aria-current={entry.id === current?.id && !sfx && !galleryShown}
                   >
                     <Cover
@@ -164,7 +167,9 @@ function SeriesBrowser() {
                       className='w-9 rounded-md'
                     />
                     <span className='min-w-0'>
-                      <span className='block truncate text-[12px] font-medium'>{entry.title}</span>
+                      <span className='latin-ellipsis block truncate text-[12px] font-medium'>
+                        {entry.title}
+                      </span>
                       {entry.error ? (
                         <span className='mt-0.5 flex items-center gap-1 text-[10px] text-destructive'>
                           <AlertTriangle className='size-3' /> series.json doesn&apos;t load
@@ -196,6 +201,7 @@ function SeriesBrowser() {
           >
             <Volume2 />
             SFX glossary
+            <UnsavedDot draft='sfx' />
           </Button>
           <Button
             variant='ghost'

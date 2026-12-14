@@ -131,12 +131,12 @@ pub struct ReadsImages {
 }
 
 impl ReadsImages {
-    const YES: Self = Self {
+    pub const YES: Self = Self {
         reads: true,
         reason: None,
     };
 
-    fn no(reason: impl Into<String>) -> Self {
+    pub fn no(reason: impl Into<String>) -> Self {
         Self {
             reads: false,
             reason: Some(reason.into()),
@@ -161,6 +161,10 @@ pub struct ModelInfo {
     /// The kinds of input OpenRouter lists for it (`text`, `image`, `file`…); None if unlisted,
     /// and for a model on this PC, whose server says ([`LocalServer::reads_images`]).
     pub input_modalities: Option<BTreeSet<String>>,
+    /// Why a hosted API's model has no price: OpenRouter's list lacks it or didn't load. Its prices
+    /// read as 0, so nothing can estimate it or hold it to a cap, and the warning says so. None for
+    /// a priced model and for one on this PC, which is free.
+    pub unpriced: Option<String>,
 }
 
 impl ModelInfo {
@@ -198,6 +202,7 @@ impl ModelInfo {
                         .filter_map(|kind| Some(kind.as_str()?.to_owned()))
                         .collect()
                 }),
+            unpriced: None,
         })
     }
 
@@ -249,6 +254,8 @@ pub struct Estimate {
     pub models: BTreeSet<String>,
     /// How `input_tokens` was scaled from the series' past runs on the model; None when it has none.
     pub correction: Option<InputCorrection>,
+    /// Why `cost_usd` isn't known and the cap can't hold the run ([`ModelInfo::unpriced`]).
+    pub unpriced: Option<String>,
 }
 
 /// The input count's correction from past runs. The rough count's error depends on the model's
@@ -358,15 +365,20 @@ impl OpenRouter {
 
     /// The model `vendor`'s own API calls `name`, as OpenRouter lists it: `<vendor>/<name>`, or
     /// else the one of the vendor's whose ID differs only in case, punctuation and a snapshot's date, as
-    /// Anthropic's `claude-sonnet-5-5` is OpenRouter's `anthropic/claude-sonnet-5.5`.
-    pub async fn vendor_model_info(&mut self, vendor: &str, name: &str) -> Result<ModelInfo> {
+    /// Anthropic's `claude-sonnet-5-5` is OpenRouter's `anthropic/claude-sonnet-5.5`. None when the
+    /// list has no such model; an error when the list didn't load.
+    pub async fn vendor_model_info(
+        &mut self,
+        vendor: &str,
+        name: &str,
+    ) -> Result<Option<ModelInfo>> {
         let exact = format!("{vendor}/{name}");
         let models = self.listed().await?;
         if let Some(info) = models.get(&exact) {
-            return Ok(info.clone());
+            return Ok(Some(info.clone()));
         }
         let wanted = loose(name);
-        models
+        Ok(models
             .iter()
             .find(|(id, _)| {
                 id.strip_prefix(vendor)
@@ -374,8 +386,7 @@ impl OpenRouter {
                     // `:free` and the like are other servings of the same model.
                     .is_some_and(|listed| !listed.contains(':') && loose(listed) == wanted)
             })
-            .map(|(_, info)| info.clone())
-            .with_context(|| format!("OpenRouter has no model {exact:?}"))
+            .map(|(_, info)| info.clone()))
     }
 
     async fn listed(&mut self) -> Result<&BTreeMap<String, ModelInfo>> {
@@ -628,7 +639,8 @@ fn read_reply(log: &mut CallLog, data: &Value) {
 /// completions, xAI's Responses API (as upstream's Grok provider calls it) and Anthropic's Messages
 /// API. Not in the prototype. None of them lists prices, so a call is priced at the provider's list
 /// price as OpenRouter's public model list has it for the same model (OpenRouter charges the
-/// provider's own price), and a Send on the key has the same cap as on OpenRouter. A key on a free
+/// provider's own price), and a Send on the key has the same cap as on OpenRouter. A model that list
+/// can't price still runs, unpriced and uncapped, with a warning ([`ModelInfo::unpriced`]). A key on a free
 /// tier pays nothing, which Koharu can't tell from a paid one; its spend shows only in the
 /// provider's console. A free tier's per-minute limit answers 429, which is waited out and tried
 /// again like any other transient failure.
@@ -753,35 +765,48 @@ impl Hosted {
     }
 
     /// `model` (`<prefix>/<name>`) at the provider's list price. Google's API serves Gemma free on
-    /// every tier, while OpenRouter lists other providers' prices for it, so Gemma costs 0 there.
-    pub async fn model_info(&mut self, model: &str) -> Result<ModelInfo> {
+    /// every tier, while OpenRouter lists other providers' prices for it, so Gemma costs 0 there. A
+    /// model the list lacks, or every model while the list doesn't load, is [unpriced]: the user's
+    /// own key serves it, so it runs, without a price, an estimate or a cap.
+    ///
+    /// [unpriced]: ModelInfo::unpriced
+    pub async fn model_info(&mut self, model: &str) -> ModelInfo {
         let name = self.name(model);
-        let mut info = if self.source == Source::Gemini && name.starts_with("gemma-") {
-            // OpenRouter's list still says what it takes, where it lists it.
-            let listed = self.prices.vendor_model_info(self.api.vendor, name).await;
-            ModelInfo {
-                model: String::new(),
-                input_per_token: 0.0,
-                output_per_token: 0.0,
-                max_output_tokens: None,
-                parameters: None,
-                open_weights: false,
-                turns_off: false,
-                input_modalities: listed.ok().and_then(|listed| listed.input_modalities),
-            }
-        } else {
-            self.prices
-                .vendor_model_info(self.api.vendor, name)
-                .await
-                .with_context(|| {
+        let listed = self.prices.vendor_model_info(self.api.vendor, name).await;
+        let free = self.source == Source::Gemini && name.starts_with("gemma-");
+        let mut info = match listed {
+            Ok(Some(listed)) if !free => listed,
+            listed => {
+                let unpriced = (!free).then(|| {
+                    let why = match &listed {
+                        Err(error) => format!("OpenRouter's price list didn't load ({error:#})"),
+                        Ok(_) => format!("OpenRouter's price list has no {name}"),
+                    };
                     format!(
-                        "Koharu prices a {} call by OpenRouter's list, which has no {name}",
+                        "{why}, so Koharu can't estimate it or hold it to the cap. What it costs \
+                         shows in {}'s console.",
                         self.api.name
                     )
-                })?
+                });
+                ModelInfo {
+                    model: String::new(),
+                    input_per_token: 0.0,
+                    output_per_token: 0.0,
+                    max_output_tokens: None,
+                    parameters: None,
+                    open_weights: false,
+                    turns_off: false,
+                    // OpenRouter's list still says what Gemma takes, where it lists it.
+                    input_modalities: listed
+                        .ok()
+                        .flatten()
+                        .and_then(|listed| listed.input_modalities),
+                    unpriced,
+                }
+            }
         };
         info.model = model.to_owned();
-        Ok(info)
+        info
     }
 
     /// The call's parameters, as the run log keeps them: all of the body but the model and the
@@ -1003,11 +1028,12 @@ impl Chat for Hosted {
     /// model, an effort the model doesn't take, the budget); a call that still fails comes back
     /// with text None and the error logged. No temperature is sent.
     async fn chat(&mut self, request: ChatRequest<'_>) -> Result<ChatResult> {
-        let info = self.model_info(request.model).await?;
+        let info = self.model_info(request.model).await;
         let max_tokens = match info.max_output_tokens {
             Some(most) => request.max_tokens.min(most),
             None => request.max_tokens,
         };
+        // An unpriced model's cost reads as 0, so the cap never stops it, as its warning said.
         self.budget.check(info.cost(
             estimate_message_tokens(request.messages),
             info.with_reasoning(request.expected_output_tokens, request.effort),
@@ -1027,7 +1053,10 @@ impl Chat for Hosted {
         };
         log.seconds = Some(seconds(started));
         self.read(&mut log, &data);
-        if let (Some(input), Some(output)) = (log.input_tokens, log.output_tokens) {
+        // An unpriced call's cost stays None in the run log: unknown, not free.
+        if let (Some(input), Some(output), None) =
+            (log.input_tokens, log.output_tokens, &info.unpriced)
+        {
             log.cost_usd = Some((info.cost(input, output) * 1e8).round() / 1e8);
             log.cost_from_list_price = true;
         }
@@ -1124,6 +1153,7 @@ impl LocalServer {
             // The server says, for each model: `turns_off` and `reads_images`.
             turns_off: false,
             input_modalities: None,
+            unpriced: None,
         }
     }
 
@@ -1516,6 +1546,35 @@ mod tests {
             Some("OpenRouter lists only text input for this model.")
         );
         assert!(!reads(&listed("x/unlisted", Value::Null)).reads);
+    }
+
+    #[tokio::test]
+    async fn a_hosted_model_openrouter_cant_price_runs_unpriced() {
+        let mut gemini = Hosted::new(Source::Gemini, Some("key".into()), Budget::new(1.0)).unwrap();
+        gemini.prices.models = Some(
+            [listed("google/gemini-3.8-flash", Value::Null)]
+                .iter()
+                .filter_map(ModelInfo::from_openrouter)
+                .map(|info| (info.model.clone(), info))
+                .collect(),
+        );
+
+        let priced = gemini.model_info("gemini/gemini-3.8-flash").await;
+        assert_eq!(priced.unpriced, None);
+        assert!(priced.cost(1_000, 0) > 0.0);
+
+        let unlisted = gemini.model_info("gemini/gemini-flash-latest").await;
+        assert_eq!(unlisted.model, "gemini/gemini-flash-latest");
+        assert_eq!(unlisted.cost(1_000, 1_000), 0.0);
+        let warning = unlisted.unpriced.unwrap();
+        assert!(warning.starts_with("OpenRouter's price list has no gemini-flash-latest"));
+        assert!(warning.ends_with("in Gemini's console."));
+
+        // Gemma is free on Google's API, so it's priced at 0, not unpriced.
+        assert_eq!(
+            gemini.model_info("gemini/gemma-4-31b-it").await.unpriced,
+            None
+        );
     }
 
     #[test]

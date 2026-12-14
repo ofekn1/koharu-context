@@ -109,20 +109,14 @@ pub(super) async fn models(client: &Client, config: &LmStudioConfig) -> Result<V
     Ok(response
         .models
         .into_iter()
-        .filter(|model| matches!(model.kind.as_str(), "llm" | "vlm"))
-        .map(|model| {
-            let capabilities = model.capabilities;
-            Model {
-                provider: Provider::LmStudio,
-                name: display_name(&model.key),
-                model: Some(model.key),
-                quantizations: Vec::new(),
-                vision: capabilities
-                    .as_ref()
-                    .is_some_and(|capabilities| capabilities.vision),
-                reasoning: capabilities
-                    .is_some_and(|capabilities| capabilities.reasoning.is_some()),
-            }
+        .filter(ListedModel::chats)
+        .map(|model| Model {
+            provider: Provider::LmStudio,
+            name: display_name(&model.key),
+            vision: model.vision(),
+            reasoning: model.reasoning(),
+            model: Some(model.key),
+            quantizations: Vec::new(),
         })
         .collect())
 }
@@ -211,19 +205,45 @@ struct ResponseMessage {
 
 #[derive(Deserialize)]
 struct ModelsResponse {
+    #[serde(deserialize_with = "super::readable_entries")]
     models: Vec<ListedModel>,
 }
 
+// Fork: only the key is required; a capability the list leaves out reads as not supported (see
+// `super::readable_entries`).
 #[derive(Deserialize)]
 struct ListedModel {
     #[serde(rename = "type")]
-    kind: String,
+    kind: Option<String>,
     key: String,
     capabilities: Option<ListedModelCapabilities>,
 }
 
+impl ListedModel {
+    /// Whether it can translate: a language or vision model. One without a type is kept, since
+    /// only embedding models are known to be listed beside them.
+    fn chats(&self) -> bool {
+        self.kind
+            .as_deref()
+            .is_none_or(|kind| matches!(kind, "llm" | "vlm"))
+    }
+
+    fn vision(&self) -> bool {
+        self.capabilities
+            .as_ref()
+            .is_some_and(|capabilities| capabilities.vision)
+    }
+
+    fn reasoning(&self) -> bool {
+        self.capabilities
+            .as_ref()
+            .is_some_and(|capabilities| capabilities.reasoning.is_some())
+    }
+}
+
 #[derive(Deserialize)]
 struct ListedModelCapabilities {
+    #[serde(default)]
     vision: bool,
     reasoning: Option<ListedModelReasoning>,
 }
@@ -278,23 +298,40 @@ mod tests {
         let models = response
             .models
             .into_iter()
-            .filter(|model| matches!(model.kind.as_str(), "llm" | "vlm"))
-            .map(|model| {
-                let capabilities = model.capabilities;
-                (
-                    model.key,
-                    capabilities
-                        .as_ref()
-                        .is_some_and(|capabilities| capabilities.vision),
-                    capabilities.is_some_and(|capabilities| capabilities.reasoning.is_some()),
-                )
-            })
+            .filter(ListedModel::chats)
+            .map(|model| (model.key.clone(), model.vision(), model.reasoning()))
             .collect::<Vec<_>>();
         assert_eq!(
             models,
             [
                 ("publisher/chat-model".to_owned(), false, false),
                 ("publisher/vision-model".to_owned(), true, true)
+            ]
+        );
+    }
+
+    #[test]
+    fn reads_model_list_with_entries_missing_optional_fields() {
+        let response: ModelsResponse = serde_json::from_value(serde_json::json!({
+            "models": [
+                { "key": "publisher/untyped-model" },
+                { "type": "llm" },
+                { "type": "llm", "key": "publisher/bare-model", "capabilities": {} },
+                { "type": "embedding", "key": "publisher/embed-model" }
+            ]
+        }))
+        .unwrap();
+        let models = response
+            .models
+            .into_iter()
+            .filter(ListedModel::chats)
+            .map(|model| (model.key.clone(), model.vision(), model.reasoning()))
+            .collect::<Vec<_>>();
+        assert_eq!(
+            models,
+            [
+                ("publisher/untyped-model".to_owned(), false, false),
+                ("publisher/bare-model".to_owned(), false, false)
             ]
         );
     }

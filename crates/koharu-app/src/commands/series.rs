@@ -455,19 +455,30 @@ pub(crate) async fn create_series(
     Ok(id)
 }
 
+/// Saves the series' title, the header's Title dialog's. Its notes stay as saved.
 #[tauri::command]
 #[specta::specta]
-pub(crate) async fn save_series_details(
+pub(crate) async fn save_series_title(id: String, title: String) -> std::result::Result<(), Error> {
+    let title = clean(Some(title)).context("the series needs a title")?;
+    library()?.update(&id, |series| {
+        series.title = Some(title);
+        Ok(())
+    })?;
+    Ok(())
+}
+
+/// Saves Series notes' fields: the summary, personal notes (`synopsis`), translation notes
+/// (`notes`) and style rules. The title stays as saved.
+#[tauri::command]
+#[specta::specta]
+pub(crate) async fn save_series_notes(
     id: String,
-    title: String,
     summary: Option<String>,
     synopsis: Option<String>,
     notes: Option<String>,
     style: Option<String>,
 ) -> std::result::Result<(), Error> {
-    let title = clean(Some(title)).context("the series needs a title")?;
     library()?.update(&id, |series| {
-        series.title = Some(title);
         series.summary = clean(summary);
         series.synopsis = clean(synopsis);
         series.notes = clean(notes);
@@ -492,7 +503,7 @@ pub(crate) async fn set_series_fonts(
     Ok(())
 }
 
-/// Turns on or off sending the series' summary, notes and style rules with every Send.
+/// Turns on or off sending the series' summary, translation notes and style rules with every Send.
 #[tauri::command]
 #[specta::specta]
 pub(crate) async fn set_series_text_sent(id: String, on: bool) -> std::result::Result<(), Error> {

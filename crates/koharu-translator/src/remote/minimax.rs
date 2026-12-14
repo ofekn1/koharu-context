@@ -156,6 +156,7 @@ struct ResponseMessage {
 
 #[derive(Deserialize)]
 struct ModelsResponse {
+    #[serde(deserialize_with = "super::readable_entries")]
     data: Vec<ListedModel>,
 }
 

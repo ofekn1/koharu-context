@@ -151,6 +151,15 @@ function Head({ label }: { label: string }) {
 
 type CastDraft = { characters: CharacterRow[]; terms: TermRow[] }
 
+async function saveCast(series: string, cast: CastDraft): Promise<void> {
+  await call(
+    commands.saveSeriesCast,
+    series,
+    cast.characters.map(toCharacter),
+    cast.terms.map(toTerm),
+  )
+}
+
 /** Edits series.json's characters and terms, as the prototype's series tab does. The series home
  * shows it, with its draft kept under `draft` so leaving loses nothing, and the Chapter tab's
  * Glossary dialog, which can open it on a new entry (`adding`) and hears of a save (`onSaved`) and
@@ -177,7 +186,14 @@ export function CastEditor({
     }),
     [series],
   )
-  const [draft, setDraft] = useDraft<CastDraft>(draftKey)
+  const [draft, setDraft] = useDraft<CastDraft>(draftKey, {
+    series: series.series,
+    editor: 'Characters & Terms',
+    save: async (cast) => {
+      await saveCast(series.series, cast)
+      await refreshSeries(series.series)
+    },
+  })
   // For the new entry's effect, which runs only on a new request: a save refetching `saved` must
   // not add the entry again.
   const latest = useRef(saved)
@@ -304,12 +320,7 @@ export function CastEditor({
   const save = async () => {
     setSaving(true)
     try {
-      await call(
-        commands.saveSeriesCast,
-        series.series,
-        characters.map(toCharacter),
-        terms.map(toTerm),
-      )
+      await saveCast(series.series, { characters, terms })
       // The draft goes once the saved series is back, so the old rows never show in between.
       await Promise.all([refreshSeries(series.series), onSaved?.()])
       setDraft(() => undefined)

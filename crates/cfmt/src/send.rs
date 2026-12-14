@@ -10,8 +10,8 @@
 //! that come up in the chapter and the pinned ones, and the run file lists the ones it sent. (The
 //! prompt calls them "the series notes", as the prototype's always has.)
 //!
-//! A series can also send its summary, notes and style rules, never the
-//! synopsis. It's a switch on the series, off by default (the user's call: a rough summary or stray
+//! A series can also send its summary, translation notes (`notes`) and style rules, never the
+//! personal notes (`synopsis`). It's a switch on the series, off by default (the user's call: a rough summary or stray
 //! notes would steer every line). On, Send is the prototype's `send-about-style` variant, which
 //! tied `send@2` on marks and cost Sonnet about 40% less; off, it's `send`.
 //!
@@ -462,6 +462,15 @@ impl Held {
     }
 }
 
+/// A line whose page needs OCR (`ChapterBlock::needs_ocr`): its text layer and its page, so the
+/// window can name the page without the chapter's tags.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Type)]
+pub struct NeedsOcr {
+    pub layer: EntityId,
+    /// The page's place in the project, from 1.
+    pub page: u32,
+}
+
 /// A text block as Send reads it from Koharu.
 #[derive(Clone, Debug)]
 pub struct ChapterBlock {
@@ -477,9 +486,34 @@ pub struct ChapterBlock {
 }
 
 impl ChapterBlock {
-    /// The prototype's `BlockLabel.scored`: whether Send translates the block.
+    /// The prototype's `BlockLabel.scored`: whether the block is Send's to translate, by its tags.
+    /// Still true for a line with no Japanese, which Send leaves out ([`Self::goes_out`]) but which
+    /// the chapter's progress, the checks after Write and overflow count as a line to translate.
     pub fn sent(&self) -> bool {
         self.tags.translate && self.tags.block_type != BlockType::NotText
+    }
+
+    /// Whether Send or Ask sends it: it's Send's to translate and has Japanese to translate.
+    pub fn goes_out(&self) -> bool {
+        self.sent() && !self.no_japanese()
+    }
+
+    /// OCR read nothing for it, or never ran on its page. Send leaves it out and Write writes
+    /// nothing to it: there's nothing to translate, and Koharu's scene refuses a translation on a
+    /// block with no source text, which would fail the whole Write.
+    pub fn no_japanese(&self) -> bool {
+        self.source.trim().is_empty()
+    }
+
+    /// It has no Japanese and holds no done text (`Held::done`), so its page needs OCR. A box the
+    /// user or an agent wrote English into has no Japanese on purpose; stage 1's draft doesn't
+    /// count, being only a rough read.
+    pub fn needs_ocr(&self) -> bool {
+        self.no_japanese()
+            && self
+                .held
+                .as_ref()
+                .is_none_or(|held| !held.done() || held.text.trim().is_empty())
     }
 }
 
@@ -616,9 +650,9 @@ pub fn series_notes(series: &Series) -> String {
     }
 }
 
-/// The prototype's `series_text` for `send-about-style`: the series' summary and notes in
-/// `<about_series>`, then its style rules in `<style_rules>`, each `(None.)` when empty, and a
-/// blank line after. Never the synopsis.
+/// The prototype's `series_text` for `send-about-style`: the series' summary and translation notes
+/// in `<about_series>`, then its style rules in `<style_rules>`, each `(None.)` when empty, and a
+/// blank line after. Never the personal notes (`synopsis`).
 pub fn series_text(series: &Series) -> String {
     let about = [&series.summary, &series.notes]
         .into_iter()
@@ -718,7 +752,7 @@ impl Chapter {
         let notes = series.only(glossary);
         let sent = blocks
             .iter()
-            .filter(|block| block.sent())
+            .filter(|block| block.goes_out())
             .cloned()
             .collect::<Vec<_>>();
         // The prototype's `number_lines`: blocks left out leave gaps in the page order, but the
@@ -798,6 +832,7 @@ impl Chapter {
             cost_usd: info.cost(input_tokens, output_tokens),
             models: [info.model.clone()].into(),
             correction,
+            unpriced: info.unpriced.clone(),
         })
     }
 }
@@ -859,7 +894,9 @@ pub async fn send(
 ) -> Result<Sent> {
     model.check()?;
     if chapter.lines.is_empty() {
-        bail!("no block of the chapter is sent: every one is not_text or has Translate off");
+        bail!(
+            "no block of the chapter is sent: every one is not_text, has Translate off or has no Japanese"
+        );
     }
     let variant = model.variant(chapter.kind);
     let estimate = chapter.estimate(info, model, runs)?;
@@ -1089,6 +1126,7 @@ pub(crate) mod tests {
             open_weights: false,
             turns_off: false,
             input_modalities: None,
+            unpriced: None,
         }
     }
 

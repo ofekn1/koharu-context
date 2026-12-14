@@ -28,6 +28,7 @@ import {
   SelectTrigger,
   SelectValue,
 } from '@koharu/ui/components/select'
+import { Switch } from '@koharu/ui/components/switch'
 
 const stages = [
   ['detection', Search],
@@ -112,31 +113,63 @@ function ModelOptions({
   switch (model.model) {
     case 'koharu-layout-rfdetr-seg-2xl':
       return (
-        <div className='grid grid-cols-3 gap-2'>
-          <NumberField
-            label={t('settings.pipeline.options.textThreshold')}
-            value={model.text_threshold ?? null}
-            min={0}
-            max={1}
-            step={0.05}
-            onChange={(text_threshold) => onChange({ ...model, text_threshold })}
-          />
-          <NumberField
-            label={t('settings.pipeline.options.bubbleThreshold')}
-            value={model.bubble_threshold ?? null}
-            min={0}
-            max={1}
-            step={0.05}
-            onChange={(bubble_threshold) => onChange({ ...model, bubble_threshold })}
-          />
-          <NumberField
-            label={t('settings.pipeline.options.panelThreshold')}
-            value={model.panel_threshold ?? null}
-            min={0}
-            max={1}
-            step={0.05}
-            onChange={(panel_threshold) => onChange({ ...model, panel_threshold })}
-          />
+        <div className='grid gap-3'>
+          <div className='grid grid-cols-3 gap-2'>
+            <NumberField
+              label={t('settings.pipeline.options.textThreshold')}
+              value={model.text_threshold ?? null}
+              min={0}
+              max={1}
+              step={0.05}
+              onChange={(text_threshold) => onChange({ ...model, text_threshold })}
+            />
+            <NumberField
+              label={t('settings.pipeline.options.bubbleThreshold')}
+              value={model.bubble_threshold ?? null}
+              min={0}
+              max={1}
+              step={0.05}
+              onChange={(bubble_threshold) => onChange({ ...model, bubble_threshold })}
+            />
+            <NumberField
+              label={t('settings.pipeline.options.panelThreshold')}
+              value={model.panel_threshold ?? null}
+              min={0}
+              max={1}
+              step={0.05}
+              onChange={(panel_threshold) => onChange({ ...model, panel_threshold })}
+            />
+          </div>
+          {/* Fork: upstream's Onomatopoeia setting (6403f34), named for what it does. */}
+          <div className='flex items-start justify-between gap-3'>
+            <span className='grid gap-0.5'>
+              <span className='text-[11px] text-foreground'>
+                {t('settings.pipeline.options.soundEffects')}
+              </span>
+              <span className='text-[10px] leading-4 text-muted-foreground'>
+                {t('settings.pipeline.options.soundEffectsDescription')}
+              </span>
+            </span>
+            <Switch
+              aria-label={t('settings.pipeline.options.soundEffects')}
+              checked={model.sound_effects ?? false}
+              onCheckedChange={(sound_effects) => onChange({ ...model, sound_effects })}
+            />
+          </div>
+          {model.sound_effects && (
+            <div className='grid grid-cols-3 gap-2'>
+              <NumberField
+                label={t('settings.pipeline.options.soundEffectThreshold')}
+                value={model.sound_effect_threshold ?? null}
+                min={0}
+                max={1}
+                step={0.05}
+                onChange={(sound_effect_threshold) =>
+                  onChange({ ...model, sound_effect_threshold })
+                }
+              />
+            </div>
+          )}
         </div>
       )
     case 'flux2-klein':

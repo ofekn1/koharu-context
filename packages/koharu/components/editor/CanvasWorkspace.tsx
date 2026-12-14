@@ -42,6 +42,7 @@ import {
   MIN_BRUSH_DIAMETER,
   receiveCanvasError,
   receiveError,
+  shortcutKey,
   useKoharuStore,
   type CanvasTool,
 } from '@/lib/store'
@@ -408,7 +409,8 @@ export function CanvasWorkspace() {
         return
       }
       const command = event.ctrlKey || event.metaKey
-      if (command && event.key.toLowerCase() === 'z') {
+      const key = shortcutKey(event)
+      if (command && key === 'z') {
         event.preventDefault()
         void call(event.shiftKey ? commands.redo : commands.undo)
           .then(() => refresh(projectKey, pagesKey, pageKey))
@@ -416,12 +418,12 @@ export function CanvasWorkspace() {
         return
       }
       // Fork: copy the selected text blocks, and paste them on this page or another.
-      if (command && event.key.toLowerCase() === 'c' && state.selectedLayers.length > 0) {
+      if (command && key === 'c' && state.selectedLayers.length > 0) {
         event.preventDefault()
         void call(commands.copyBlocks, state.selectedLayers).catch(() => undefined)
         return
       }
-      if (command && event.key.toLowerCase() === 'v') {
+      if (command && key === 'v') {
         event.preventDefault()
         void call(commands.pasteBlocks)
           .then(async (layers) => {
@@ -431,7 +433,7 @@ export function CanvasWorkspace() {
           .catch(() => undefined)
         return
       }
-      if (command && event.key.toLowerCase() === 'a' && page) {
+      if (command && key === 'a' && page) {
         event.preventDefault()
         selectLayers(page.layers.filter(selectableLayer).map((layer) => layer.id))
         return
@@ -446,7 +448,7 @@ export function CanvasWorkspace() {
           .catch(() => undefined)
         return
       }
-      if (event.key.toLowerCase() === state.shortcuts.fit) {
+      if (key === state.shortcuts.fit) {
         // Fork: a key that isn't a character, such as Page Down, would also scroll a panel.
         event.preventDefault()
         requestCanvasFit()
@@ -461,7 +463,7 @@ export function CanvasWorkspace() {
       // Fork: with the Read tool's key.
       const next = (
         ['select', 'text', 'read', 'draw', 'eraser', 'color_picker', 'remove', 'pan'] as const
-      ).find((action) => state.shortcuts[action] === event.key.toLowerCase())
+      ).find((action) => state.shortcuts[action] === key)
       if (next) {
         event.preventDefault()
         setTool(next)

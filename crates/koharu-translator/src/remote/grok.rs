@@ -197,12 +197,16 @@ struct OutputContent {
 
 #[derive(Deserialize)]
 struct ModelsResponse {
+    #[serde(deserialize_with = "super::readable_entries")]
     models: Vec<ListedModel>,
 }
 
+// Fork: only the ID is required; a model without input modalities reads as text only (see
+// `super::readable_entries`).
 #[derive(Deserialize)]
 struct ListedModel {
     id: String,
+    #[serde(default)]
     input_modalities: Vec<String>,
 }
 
@@ -233,5 +237,24 @@ mod tests {
         assert_eq!(value["input"][1]["content"][0]["type"], "input_text");
         assert_eq!(value["input"][1]["content"][1]["type"], "input_image");
         assert!(value["input"][1]["content"][1]["image_url"].is_string());
+    }
+
+    #[test]
+    fn reads_model_list_with_entries_missing_optional_fields() {
+        let response: ModelsResponse = serde_json::from_value(serde_json::json!({
+            "models": [
+                { "id": "grok-4.5" },
+                { "input_modalities": ["text"] },
+                { "id": "grok-4.5-vision", "input_modalities": ["text", "image"] }
+            ]
+        }))
+        .unwrap();
+        let ids = response
+            .models
+            .iter()
+            .map(|model| model.id.as_str())
+            .collect::<Vec<_>>();
+        assert_eq!(ids, ["grok-4.5", "grok-4.5-vision"]);
+        assert!(response.models[0].input_modalities.is_empty());
     }
 }

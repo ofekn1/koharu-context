@@ -98,6 +98,9 @@ impl Pipeline {
         committer: &mut dyn Committer,
     ) -> std::result::Result<Report, PipelineError> {
         let _execution = self.execution.lock().await;
+        // Every run, the window's, MCP's and the Agent tab's, keeps the computer awake while it
+        // goes on, as upstream's 311e17ac does from its scheduler's run.
+        let _awake = koharu_runtime::keep_awake();
         let report = Execution::new(
             self.current.load_full(),
             self.resources.clone(),

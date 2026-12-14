@@ -3,7 +3,15 @@
 import { PenLine } from 'lucide-react'
 import { useEffect, useState } from 'react'
 
-import type { ChapterSend, EntityId, WriteLine, WritePlan } from '@koharu/bridge/protocol'
+import { pagesKey, queryClient } from '@/lib/queries'
+import type {
+  ChapterSend,
+  EntityId,
+  NeedsOcr,
+  PageSummary,
+  WriteLine,
+  WritePlan,
+} from '@koharu/bridge/protocol'
 import { Button } from '@koharu/ui/components/button'
 import { Checkbox } from '@koharu/ui/components/checkbox'
 
@@ -16,6 +24,32 @@ function pageOf(layer: EntityId): number | null {
   const pages = cachedChapterTags()?.pages ?? []
   const index = pages.findIndex((page) => page.blocks.some((block) => block.layer === layer))
   return index < 0 ? null : index + 1
+}
+
+/** The pages of `lines`, once each, as links to the first line on the page. */
+export function PageLinks({ lines }: { lines: NeedsOcr[] }) {
+  const pages = new Map<number, EntityId>()
+  for (const line of lines) if (!pages.has(line.page)) pages.set(line.page, line.layer)
+  return (
+    <>
+      {[...pages].map(([page, layer], index) => (
+        <span key={layer}>
+          {index > 0 && ', '}
+          <button
+            type='button'
+            className='underline underline-offset-2'
+            // The chapter's tags can be a revision behind and miss a new line: the pages list is
+            // read afresh after every edit, so the page is still turned to.
+            onClick={() =>
+              goToLayer(layer, queryClient.getQueryData<PageSummary[]>(pagesKey)?.[page - 1]?.id)
+            }
+          >
+            p{page}
+          </button>
+        </span>
+      ))}
+    </>
+  )
 }
 
 /** The chapter's runs, Send's on every model and stage 1's, and writing one's English into Koharu. */
@@ -223,6 +257,13 @@ function Summary({ plan }: { plan: WritePlan }) {
             </button>
           ))}
           {plan.no_translation.length > 8 && ' …'}
+        </span>
+      )}
+      {plan.no_japanese.length > 0 && (
+        <span className='text-[12px] leading-[17px] text-amber-800 dark:text-amber-300'>
+          {plan.no_japanese.length} line{plan.no_japanese.length === 1 ? ' has' : 's have'} no
+          Japanese, so nothing is written to {plan.no_japanese.length === 1 ? 'it' : 'them'}. Run
+          OCR first: <PageLinks lines={plan.no_japanese} />
         </span>
       )}
       {plan.unchecked > 0 && (

@@ -97,7 +97,12 @@ export function ChapterTab() {
     <div className='flex min-w-0 items-center gap-2 pb-1'>
       <div className='min-w-0 flex-1'>
         {chapter.series && (
-          <p className='truncate text-[12px] text-muted-foreground'>{chapter.series.title}</p>
+          <p
+            className='latin-ellipsis truncate text-[12px] text-muted-foreground'
+            title={chapter.series.title}
+          >
+            {chapter.series.title}
+          </p>
         )}
         <h2 className='truncate text-[17px] font-semibold'>
           {chapter.series ? chapter.series.chapter : project?.name}

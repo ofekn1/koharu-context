@@ -402,7 +402,7 @@ function Progress({
                 ? row.error
                 : row.state === 'adding'
                   ? row.pages
-                    ? `page ${row.pages.done} of ${row.pages.total}`
+                    ? `page ${row.pages.done} of ${row.pages.total}${row.left ? ` · ${row.left}` : ''}`
                     : 'Starting…'
                   : 'Waiting'}
             </span>

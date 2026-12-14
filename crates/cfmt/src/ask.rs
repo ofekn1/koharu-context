@@ -134,7 +134,7 @@ pub struct AskLine {
 pub struct Setup {
     /// In reading order.
     pub lines: Vec<AskLine>,
-    /// The series' summary, notes and style rules go out.
+    /// The series' summary, translation notes and style rules go out.
     pub series_text: bool,
     /// The Rewrite lines' pages go out as images, with the first message, to a model that reads
     /// them. Asks saved before it had the switch load with it off.
@@ -257,7 +257,7 @@ pub struct Prepared {
 #[derive(Clone, Debug, Serialize, Type)]
 pub struct AskEstimate {
     pub estimate: Estimate,
-    /// None when no page goes.
+    /// None when no page goes, and for an unpriced model.
     pub pages_usd: Option<f64>,
 }
 
@@ -330,11 +330,13 @@ pub fn prepare(
         .collect::<BTreeMap<_, _>>();
     let asked_blocks = blocks
         .iter()
-        .filter(|block| block.sent() && roles.contains_key(&block.layer))
+        .filter(|block| block.goes_out() && roles.contains_key(&block.layer))
         .cloned()
         .collect::<Vec<_>>();
     if asked_blocks.is_empty() {
-        bail!("select a line Send translates first: not_text and Translate-off lines aren't sent");
+        bail!(
+            "select a line Send translates first: not_text and Translate-off lines aren't sent, nor lines with no Japanese"
+        );
     }
     let mut series = series.clone();
     series.send_series_text = setup.series_text;
@@ -556,8 +558,9 @@ now."
                 cost_usd: info.cost(input_tokens, output_tokens),
                 models: [info.model.clone()].into(),
                 correction,
+                unpriced: info.unpriced.clone(),
             },
-            pages_usd: pages.then(|| info.cost(image_tokens, 0)),
+            pages_usd: (pages && info.unpriced.is_none()).then(|| info.cost(image_tokens, 0)),
         })
     }
 

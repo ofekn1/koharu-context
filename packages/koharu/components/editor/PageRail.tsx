@@ -33,7 +33,7 @@ import {
   usePage,
   usePages,
 } from '@/lib/queries'
-import { pipelineStages, useKoharuStore } from '@/lib/store'
+import { pipelineStages, shortcutKey, useKoharuStore } from '@/lib/store'
 import { prefetchCanvasPages, showCanvasPage } from '@koharu/bridge/canvas'
 import {
   commands,
@@ -282,7 +282,7 @@ export function PageRail() {
       )
         return
       const { shortcuts } = useKoharuStore.getState()
-      const key = event.key.toLowerCase()
+      const key = shortcutKey(event)
       const delta = key === shortcuts.next_page ? 1 : key === shortcuts.previous_page ? -1 : 0
       if (!delta) return
       event.preventDefault()

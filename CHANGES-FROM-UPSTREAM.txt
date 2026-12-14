@@ -38,6 +38,7 @@ A  crates/cfmt/src/labels.rs
 A  crates/cfmt/src/lib.rs
 A  crates/cfmt/src/lines.rs
 A  crates/cfmt/src/llm.rs
+A  crates/cfmt/src/loanwords.txt
 A  crates/cfmt/src/names.rs
 A  crates/cfmt/src/order.rs
 A  crates/cfmt/src/overflow.rs
@@ -76,6 +77,7 @@ A  crates/koharu-app/src/commands/mcp/pipeline.rs
 A  crates/koharu-app/src/commands/mcp/tags.rs
 M  crates/koharu-app/src/commands/mod.rs
 M  crates/koharu-app/src/commands/output.rs
+M  crates/koharu-app/src/commands/preferences.rs
 M  crates/koharu-app/src/commands/processing.rs
 M  crates/koharu-app/src/commands/project.rs
 A  crates/koharu-app/src/commands/second_reading.rs
@@ -109,6 +111,7 @@ A  crates/koharu-ml/src/manga_ocr_ar/config.rs
 A  crates/koharu-ml/src/manga_ocr_ar/mod.rs
 A  crates/koharu-ml/src/manga_ocr_ar/model.rs
 A  crates/koharu-ml/src/manga_ocr_ar/processor.rs
+M  crates/koharu-pipeline/Cargo.toml
 M  crates/koharu-pipeline/src/bin/run.rs
 M  crates/koharu-pipeline/src/config.rs
 M  crates/koharu-pipeline/src/lib.rs
@@ -132,6 +135,10 @@ M  crates/koharu-renderer/src/lib.rs
 M  crates/koharu-renderer/src/renderer.rs
 M  crates/koharu-renderer/src/text_renderer.rs
 M  crates/koharu-renderer/tests/rendering.rs
+M  crates/koharu-runtime/Cargo.toml
+A  crates/koharu-runtime/src/awake.rs
+M  crates/koharu-runtime/src/download.rs
+M  crates/koharu-runtime/src/lib.rs
 M  crates/koharu-runtime/src/store.rs
 M  crates/koharu-scene/benches/scene.rs
 M  crates/koharu-scene/README.md
@@ -152,9 +159,18 @@ M  crates/koharu-storage/src/session.rs
 M  crates/koharu-storage/src/tests.rs
 M  crates/koharu-torch-sys/src/cuda.rs
 M  crates/koharu-torch/src/wrappers/device.rs
+M  crates/koharu-translator/src/lib.rs
+M  crates/koharu-translator/src/remote/claude.rs
+M  crates/koharu-translator/src/remote/deepseek.rs
 M  crates/koharu-translator/src/remote/gemini.rs
 M  crates/koharu-translator/src/remote/google_cloud.rs
+M  crates/koharu-translator/src/remote/grok.rs
+M  crates/koharu-translator/src/remote/lm_studio.rs
+M  crates/koharu-translator/src/remote/minimax.rs
 M  crates/koharu-translator/src/remote/mod.rs
+M  crates/koharu-translator/src/remote/openai_compatible.rs
+M  crates/koharu-translator/src/remote/openai.rs
+M  crates/koharu-translator/src/remote/openrouter.rs
 M  crates/koharu/capabilities/default.json
 M  crates/koharu/Cargo.toml
 M  crates/koharu/tauri.conf.json
@@ -190,6 +206,7 @@ M  packages/docs/zh/models/vision.mdx
 M  packages/docs/zh/quickstart.mdx
 M  packages/docs/zh/reference/data.mdx
 M  packages/docs/zh/reference/settings.mdx
+M  packages/koharu/app/globals.css
 M  packages/koharu/app/layout.tsx
 M  packages/koharu/app/providers.tsx
 M  packages/koharu/components/app/KoharuApp.tsx
@@ -221,6 +238,7 @@ A  packages/koharu/components/chapter/TagFields.tsx
 A  packages/koharu/components/chapter/tags.ts
 A  packages/koharu/components/chapter/TextTools.tsx
 M  packages/koharu/components/controls/FontPicker.tsx
+M  packages/koharu/components/editor/ActivityCenter.tsx
 M  packages/koharu/components/editor/CanvasOverlay.tsx
 M  packages/koharu/components/editor/CanvasWorkspace.tsx
 M  packages/koharu/components/editor/Editor.tsx
@@ -247,6 +265,7 @@ A  packages/koharu/components/preferences/features.ts
 M  packages/koharu/components/preferences/models.ts
 M  packages/koharu/components/preferences/PipelinePreferences.tsx
 M  packages/koharu/components/preferences/SettingsPage.tsx
+M  packages/koharu/components/preferences/TranslationPreferences.tsx
 A  packages/koharu/components/series/AddChapterDialog.tsx
 A  packages/koharu/components/series/AddChaptersDialog.tsx
 A  packages/koharu/components/series/api.ts
@@ -255,7 +274,6 @@ A  packages/koharu/components/series/ChapterList.tsx
 A  packages/koharu/components/series/Cover.tsx
 A  packages/koharu/components/series/CsvImportDialog.tsx
 A  packages/koharu/components/series/DeleteDialog.tsx
-A  packages/koharu/components/series/DetailsDialog.tsx
 A  packages/koharu/components/series/ExportMenu.tsx
 A  packages/koharu/components/series/FontsEditor.tsx
 A  packages/koharu/components/series/format.ts
@@ -265,9 +283,12 @@ A  packages/koharu/components/series/RenameDialog.tsx
 A  packages/koharu/components/series/SeriesHome.tsx
 A  packages/koharu/components/series/SeriesView.tsx
 A  packages/koharu/components/series/SfxEditor.tsx
+A  packages/koharu/components/series/TitleDialog.tsx
+A  packages/koharu/components/series/UnsavedClose.tsx
 M  packages/koharu/lib/geometry.ts
 M  packages/koharu/lib/store.ts
 M  packages/koharu/public/locales/en-US/translation.json
+A  packages/koharu/tests/components/activity-center.test.tsx
 A  packages/koharu/tests/components/ask-tab.test.tsx
 A  packages/koharu/tests/components/chapter-flags.test.ts
 A  packages/koharu/tests/components/chapter-steps.test.tsx
@@ -283,7 +304,9 @@ M  packages/koharu/tests/components/workspace.test.tsx
 M  packages/koharu/tests/lib/canvas.test.ts
 M  packages/koharu/tests/lib/geometry.test.ts
 M  packages/koharu/tests/lib/localization.test.ts
+A  packages/koharu/tests/lib/page-timer.test.ts
 M  packages/koharu/tests/lib/runtime.test.ts
+M  packages/koharu/tests/lib/store.test.ts
 M  packages/ui/src/components/resizable.tsx
 M  README.md
 A  scripts/scan-release.ts

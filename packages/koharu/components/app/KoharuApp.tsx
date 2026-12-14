@@ -7,6 +7,7 @@ import { TitleBar } from '@/components/app/TitleBar'
 import { Editor } from '@/components/editor/Editor'
 import { SettingsPage } from '@/components/preferences/SettingsPage'
 import { SeriesHome } from '@/components/series/SeriesHome'
+import { UnsavedClose } from '@/components/series/UnsavedClose'
 import { useProject } from '@/lib/queries'
 import { useKoharuStore } from '@/lib/store'
 import { cn } from '@koharu/ui/lib/utils'
@@ -57,6 +58,9 @@ export function KoharuApp() {
       ) : (
         <Editor />
       )}
+      {/* Series edits stay unsaved while a chapter or Settings is open, so the question is asked
+          from anywhere. */}
+      <UnsavedClose />
     </div>
   )
 }

@@ -249,9 +249,10 @@ function YourSeriesCard({ entry }: { entry: SeriesSummary }) {
         type='button'
         className='block w-full rounded-md text-left outline-none focus-visible:ring-2 focus-visible:ring-ring'
         onClick={() => select(entry.id)}
+        title={entry.title}
       >
         <Cover id={entry.id} title={entry.title} version={entry.cover} className='w-full' />
-        <span className='mt-1.5 line-clamp-2 text-[11px] leading-[14px] font-medium'>
+        <span className='latin-ellipsis mt-1.5 line-clamp-2 text-[11px] leading-[14px] font-medium'>
           {entry.title}
         </span>
         <span className='mt-0.5 block truncate text-[10px] text-muted-foreground'>

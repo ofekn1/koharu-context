@@ -20,7 +20,7 @@ use tokio::{
     sync::broadcast,
 };
 
-use crate::network;
+use crate::{Awake, keep_awake, network};
 
 const EVENT_CAPACITY: usize = 256;
 const CHUNK_SIZE: u64 = 64 * 1024 * 1024;
@@ -39,6 +39,7 @@ static CLIENT: OnceLock<DownloadClient> = OnceLock::new();
 struct Activity {
     id: u64,
     name: String,
+    _awake: Awake,
 }
 
 #[derive(Clone, Copy)]
@@ -60,7 +61,11 @@ impl Activity {
             id,
             name: name.clone(),
         });
-        Self { id, name }
+        Self {
+            id,
+            name,
+            _awake: keep_awake(),
+        }
     }
 
     fn progress(&self, completed: u64, total: u64) {

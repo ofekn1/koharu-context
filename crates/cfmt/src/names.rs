@@ -26,6 +26,24 @@ const NOT_NAMES: [&str; 17] = [
     "貴方", "貴女", "何方", "殿方", "奥方",
 ];
 
+/// Everyday katakana words that are never taken as a name: loanwords, slang and interjections.
+/// Built in, so the user doesn't mark each one *Not a name* in every series; a series' own
+/// `not_names` stays the user's answer and isn't filled from it.
+const LOANWORDS: &str = include_str!("loanwords.txt");
+
+/// The built-in list's words: its lines but the blank ones and `#` comments.
+fn loanwords() -> impl Iterator<Item = &'static str> {
+    LOANWORDS
+        .lines()
+        .map(str::trim)
+        .filter(|line| !line.is_empty() && !line.starts_with('#'))
+}
+
+/// Whether `word` is on the built-in list, as a whole word.
+fn loanword(word: &str) -> bool {
+    loanwords().any(|line| line == word)
+}
+
 /// The most words listed, so a chapter full of loanwords doesn't bury the names.
 const MOST: usize = 30;
 
@@ -149,8 +167,12 @@ pub fn unlisted_on(series: &Series, blocks: &[ChapterBlock]) -> Vec<(Unlisted, V
         .into_iter()
         // A katakana word on one line only is as likely a loanword as a name.
         .filter(|(_, (lines, honorific))| honorific.is_some() || lines.len() >= 2)
+        // The built-in list only narrows this scan: a glossary entry for a word on it (a
+        // character called ネコ) is matched as ever wherever the glossary is used.
         .filter(|(word, _)| {
-            !listed(series, word) && !series.not_names.iter().any(|not| not == word)
+            !listed(series, word)
+                && !loanword(word)
+                && !series.not_names.iter().any(|not| not == word)
         })
         .map(|(word, (lines, honorific))| {
             (
@@ -312,6 +334,42 @@ mod tests {
             .map(|word| word.japanese)
             .collect::<Vec<_>>();
         assert_eq!(words, ["田中"]);
+    }
+
+    #[test]
+    fn everyday_loanwords_and_slang_are_left_out() {
+        let blocks = [
+            block("マジでヤバいって！ゲームしよう", BlockType::Dialogue),
+            block("マジか…ゲームならアルマも", BlockType::Dialogue),
+            block("メイドさん、ラーメンちょうだい", BlockType::Dialogue),
+            block("アルマのラーメン？", BlockType::Narration),
+        ];
+        assert_eq!(words(&blocks), [("アルマ".into(), 2, None)]);
+    }
+
+    #[test]
+    fn a_loanword_only_matches_whole() {
+        let blocks = [
+            block("ドラゴンキングだ", BlockType::Dialogue),
+            block("ドラゴンキングめ", BlockType::Dialogue),
+        ];
+        assert_eq!(words(&blocks), [("ドラゴンキング".into(), 2, None)]);
+    }
+
+    #[test]
+    fn the_list_has_no_word_the_scan_could_never_match() {
+        for word in loanwords() {
+            assert_eq!(katakana_words(word).collect::<Vec<_>>(), [word], "{word}");
+            assert!(!sound(word), "{word}");
+        }
+    }
+
+    #[test]
+    fn the_list_has_no_word_twice() {
+        let mut seen = std::collections::HashSet::new();
+        for word in loanwords() {
+            assert!(seen.insert(word), "{word} is listed twice");
+        }
     }
 
     #[test]

@@ -74,6 +74,7 @@ const estimate: AskEstimate = {
     cost_usd: 0.004,
     models: ['a/model'],
     correction: null,
+    unpriced: null,
   },
   pages_usd: null,
 }
@@ -337,5 +338,64 @@ describe('Ask', () => {
     await vi.waitFor(() =>
       expect(asked).toHaveBeenCalledWith(1, local, expect.anything(), null, 'Why?'),
     )
+  })
+
+  it('folds the setup while a first ask runs, allows Change, and folds again after a failed retry', async () => {
+    let failFirst: ((error: Error) => void) | undefined
+    let finishSecond: ((ask: Ask) => void) | undefined
+    const asked = vi
+      .spyOn(commands, 'ask')
+      .mockImplementationOnce(
+        () =>
+          new Promise<Ask>((_resolve, reject) => {
+            failFirst = reject
+          }),
+      )
+      .mockImplementationOnce(
+        () =>
+          new Promise<Ask>((resolve) => {
+            finishSecond = resolve
+          }),
+      )
+    open()
+
+    expect(await screen.findByText('What the model gets')).toBeInTheDocument()
+    await userEvent.click(screen.getByRole('button', { name: 'What does this play on?' }))
+
+    // Folded as soon as the ask starts, before a reply comes back.
+    expect(await screen.findByText(/Asking…/)).toBeInTheDocument()
+    expect(screen.queryByText('What the model gets')).not.toBeInTheDocument()
+    expect(screen.getByRole('button', { name: 'Change' })).toBeInTheDocument()
+
+    // Change opens the card with Done during the running ask, and Done folds it again.
+    await userEvent.click(screen.getByRole('button', { name: 'Change' }))
+    expect(screen.getByText('What the model gets')).toBeInTheDocument()
+    await userEvent.click(screen.getByRole('button', { name: 'Done' }))
+    expect(screen.queryByText('What the model gets')).not.toBeInTheDocument()
+
+    // Re-open Change, then fail the first ask: Done goes away and Change does not stick on retry.
+    await userEvent.click(screen.getByRole('button', { name: 'Change' }))
+    expect(screen.getByRole('button', { name: 'Done' })).toBeInTheDocument()
+    await act(async () => {
+      failFirst?.(new Error('network down'))
+      await Promise.resolve()
+    })
+    expect(await screen.findByText('network down')).toBeInTheDocument()
+    expect(screen.getByText('What the model gets')).toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: 'Done' })).not.toBeInTheDocument()
+
+    // Retrying folds the setup again while running and keeps it folded once the reply lands.
+    await userEvent.click(screen.getByRole('button', { name: 'What does this play on?' }))
+    await vi.waitFor(() => expect(asked).toHaveBeenCalledTimes(2))
+    expect(await screen.findByText(/Asking…/)).toBeInTheDocument()
+    expect(screen.queryByText('What the model gets')).not.toBeInTheDocument()
+
+    await act(async () => {
+      finishSecond?.(replied)
+      await Promise.resolve()
+    })
+    expect(await screen.findByText(/two words that sound the same/)).toBeInTheDocument()
+    expect(screen.queryByText('What the model gets')).not.toBeInTheDocument()
+    expect(screen.getByRole('button', { name: 'Change' })).toBeInTheDocument()
   })
 })

@@ -233,6 +233,7 @@ struct ResponsePart {
 
 #[derive(Deserialize)]
 struct ModelsResponse {
+    #[serde(deserialize_with = "super::readable_entries")]
     models: Vec<ListedModel>,
 }
 
@@ -345,6 +346,7 @@ mod tests {
         let response: ModelsResponse = serde_json::from_value(serde_json::json!({
             "models": [
                 { "name": "models/gemini-3.7-flash" },
+                { "displayName": "No name" },
                 {
                     "name": "models/gemini-3.7-pro",
                     "supportedGenerationMethods": ["generateContent"]

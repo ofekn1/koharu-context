@@ -420,6 +420,23 @@ describe('greenfield editor', () => {
     },
   )
 
+  it.each([
+    { state: { reading: true }, label: 'reading' },
+    { state: { settingsOpen: true }, label: 'Settings shows' },
+  ])('turns the Edit and Process menus off while $label', ({ state }) => {
+    installProject()
+    act(() => useKoharuStore.setState(state))
+    render(<TitleBar />)
+
+    for (const name of ['Edit', 'Process']) {
+      expect(screen.getByRole('menuitem', { name })).toHaveAttribute('aria-disabled', 'true')
+    }
+    expect(screen.getByRole('menuitem', { name: 'File' })).not.toHaveAttribute(
+      'aria-disabled',
+      'true',
+    )
+  })
+
   it('opens community links through the Tauri opener plugin', async () => {
     nativeOpenUrl.mockClear()
     const user = userEvent.setup()
@@ -638,6 +655,12 @@ describe('greenfield editor', () => {
 
     fireEvent.keyDown(window, { key: ',' })
     expect(selectPage).toHaveBeenLastCalledWith('page')
+
+    // A letter's shortcut takes its US key on a layout without Latin letters: Hebrew's מ is N.
+    act(() => useKoharuStore.getState().setShortcut('next_page', 'n'))
+    selectPage.mockClear()
+    fireEvent.keyDown(window, { key: 'מ', code: 'KeyN' })
+    expect(selectPage).toHaveBeenLastCalledWith('page-2')
   })
 
   it('leaves the page keys to dialogs and controls, and steps on from a page still loading', () => {
@@ -711,6 +734,11 @@ describe('greenfield editor', () => {
     fireEvent.keyDown(next, { key: 'Delete' })
     expect(next).toHaveValue('')
     fireEvent.keyDown(next, { key: 'N' })
+    expect(next).toHaveValue('N')
+    expect(useKoharuStore.getState().shortcuts.next_page).toBe('n')
+    // Hebrew types מ on the US N key; the shortcut is kept as N, so it works in either layout.
+    fireEvent.keyDown(next, { key: 'Backspace' })
+    fireEvent.keyDown(next, { key: 'מ', code: 'KeyN' })
     expect(next).toHaveValue('N')
     expect(useKoharuStore.getState().shortcuts.next_page).toBe('n')
   })
@@ -1702,6 +1730,36 @@ describe('greenfield editor', () => {
         preferences.typesetting,
       ),
     )
+  })
+
+  it('finds sound effects only once the switch is on, and then shows their threshold', async () => {
+    installProject()
+    useKoharuStore.setState({ settingsOpen: true })
+    const save = vi.spyOn(commands, 'savePreferences').mockResolvedValue(preferences)
+    render(
+      <ThemeProvider attribute='class'>
+        <SettingsPage />
+      </ThemeProvider>,
+    )
+
+    fireEvent.click(screen.getByRole('button', { name: 'Pipeline' }))
+    const toggle = screen.getByRole('switch', { name: 'Find sound effects' })
+    expect(toggle).not.toBeChecked()
+    expect(screen.queryByRole('spinbutton', { name: 'Sound effect threshold' })).toBeNull()
+
+    fireEvent.click(toggle)
+    await waitFor(() =>
+      expect(save).toHaveBeenCalledWith(
+        expect.objectContaining({
+          processor: expect.objectContaining({
+            'koharu-layout-rfdetr-seg-2xl': expect.objectContaining({ sound_effects: true }),
+          }),
+        }),
+        preferences.providers,
+        preferences.typesetting,
+      ),
+    )
+    expect(screen.getByRole('spinbutton', { name: 'Sound effect threshold' })).toBeInTheDocument()
   })
 
   it('saves a newer OpenRouter selection after an in-flight provider save', async () => {

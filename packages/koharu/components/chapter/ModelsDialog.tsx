@@ -3,7 +3,7 @@
 import { ChevronDown, ChevronRight } from 'lucide-react'
 import { useMemo, useState } from 'react'
 
-import type { ModelSwitch, Source } from '@koharu/bridge/protocol'
+import type { ModelSwitch, Source, SourceFailure } from '@koharu/bridge/protocol'
 import {
   Dialog,
   DialogContent,
@@ -59,13 +59,16 @@ export function ModelsDialog({ open, onClose }: { open: boolean; onClose: () => 
       return words.every((word) => text.includes(word))
     }
     return SOURCES.map(({ source, label }) => {
-      const all = (switches.data ?? []).filter((entry) => entry.choice.model.source === source)
+      const all = (switches.data?.switches ?? []).filter(
+        (entry) => entry.choice.model.source === source,
+      )
       return {
         source,
         label,
         shown: all.filter((entry) => entry.shown).length,
         total: all.length,
         listed: all.filter(found),
+        failure: failureText(source, switches.data?.failed ?? []),
       }
     })
   }, [switches.data, search])
@@ -124,8 +127,13 @@ export function ModelsDialog({ open, onClose }: { open: boolean; onClose: () => 
                       )}
                     </button>
                   </h3>
+                  {open && group.failure && (
+                    <p className='text-[11px] wrap-break-word text-destructive'>{group.failure}</p>
+                  )}
                   {!open ? null : group.total === 0 ? (
-                    <p className='text-[11px] text-muted-foreground'>{empty(group.source)}</p>
+                    !group.failure && (
+                      <p className='text-[11px] text-muted-foreground'>{empty(group.source)}</p>
+                    )
                   ) : group.listed.length === 0 ? (
                     <p className='text-[11px] text-muted-foreground'>None match.</p>
                   ) : (
@@ -157,6 +165,17 @@ export function ModelsDialog({ open, onClose }: { open: boolean; onClose: () => 
       </DialogContent>
     </Dialog>
   )
+}
+
+/** Why a source's list didn't load, for a source with a key: a list that fails isn't a missing
+ * key. A server on this PC that doesn't answer is most likely not started, which its empty line
+ * already says, so its failure stays in the log. */
+function failureText(source: Source, failed: SourceFailure[]): string | undefined {
+  if (source === 'lm_studio' || source === 'ollama') return undefined
+  const failure = failed.find((entry) => entry.source === source)
+  if (!failure) return undefined
+  const name = source === 'open_router' ? 'OpenRouter' : HOSTED[source]
+  return `${name}'s model list didn't load: ${failure.error}`
 }
 
 function empty(source: Source): string {

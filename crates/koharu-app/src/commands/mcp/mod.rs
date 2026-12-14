@@ -70,6 +70,8 @@ One chapter is open at a time: open_chapter changes what the user sees. \
 Pages and text blocks (elements) have IDs; use them exactly as given. \
 read_chapter lists the open chapter's blocks in reading order, the order Send translates them in, \
 compactly: start there rather than inspect_project, which is the whole project with its typography. \
+read_chapter and read_send_warnings read another chapter too, given its series and chapter, without opening it; \
+find_text searches a series' chapters for a word. \
 Each block's number is its place on its page, as view_page draws it with boxes=true; \
 find_order_guesses lists the pages where Detect's order was a guess, the only ones to view when \
 checking reading order; set_reading_order changes a page's order. \
@@ -704,13 +706,7 @@ mod tests {
                 tool.input_schema
             );
         }
-        for name in [
-            "list_series",
-            "read_send_warnings",
-            "inspect_project",
-            "unload_engine",
-            "unload",
-        ] {
+        for name in ["list_series", "inspect_project", "unload_engine", "unload"] {
             let tool = tools
                 .iter()
                 .find(|tool| tool.name == name)
@@ -736,5 +732,20 @@ mod tests {
         assert!(settings.allows(&unload));
         let annotations = tool(unload).annotations.expect("annotated");
         assert_eq!(annotations.read_only_hint, Some(false));
+    }
+
+    #[test]
+    fn read_only_allows_read_page_text_and_calls_it_read_only() {
+        let settings = McpSettings {
+            read_only: true,
+            ..McpSettings::default()
+        };
+        let read = pipeline::definitions()
+            .into_iter()
+            .find(|definition| definition.name == "read_page_text")
+            .expect("the tool is defined");
+        assert!(settings.allows(&read));
+        let annotations = tool(read).annotations.expect("annotated");
+        assert_eq!(annotations.read_only_hint, Some(true));
     }
 }

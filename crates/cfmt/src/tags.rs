@@ -96,11 +96,13 @@ impl Component for Tags {
 
 impl Tags {
     /// What a block starts as: `dialogue` for Koharu's text role `dialogue`, a box inside a bubble,
-    /// and `narration` for the rest, as the prototype's pre-fill guessed text outside a bubble.
+    /// `sfx` for a sound effect Detect found ([`koharu_pipeline::SOUND_EFFECT_ROLE`]), and
+    /// `narration` for the rest, as the prototype's pre-fill guessed text outside a bubble.
     #[must_use]
     pub fn guess(role: Option<&str>) -> Self {
-        let block_type = match role.and_then(|role| role.rsplit('.').next()) {
-            Some("dialogue") => BlockType::Dialogue,
+        let block_type = match role {
+            Some(koharu_pipeline::SOUND_EFFECT_ROLE) => BlockType::Sfx,
+            Some(role) if role.rsplit('.').next() == Some("dialogue") => BlockType::Dialogue,
             _ => BlockType::Narration,
         };
         Self {
@@ -500,6 +502,7 @@ mod tests {
             &[
                 Some("dev.koharu.text.dialogue"),
                 Some("dev.koharu.text.free-text"),
+                Some(koharu_pipeline::SOUND_EFFECT_ROLE),
                 None,
             ],
         )
@@ -514,6 +517,7 @@ mod tests {
             [
                 BlockType::Dialogue,
                 BlockType::Narration,
+                BlockType::Sfx,
                 BlockType::Narration
             ]
         );

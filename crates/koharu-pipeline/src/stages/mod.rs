@@ -9,7 +9,7 @@ use anyhow::Result;
 use async_trait::async_trait;
 use koharu_scene::{Edit, EntityId, Generation, Patch, ProducerId, Snapshot};
 
-pub use detection::KoharuLayoutRFDetrSeg2XLConfig;
+pub use detection::{KoharuLayoutRFDetrSeg2XLConfig, SOUND_EFFECT_ROLE};
 // Fork: Detect's reading order, for the fork's Read tool (cfmt::add_block) and cfmt::order.
 pub use detection::{LayoutBox, LayoutOrder, layout_order};
 pub use inpainting::{Flux2KleinConfig, RoremMixedConfig};

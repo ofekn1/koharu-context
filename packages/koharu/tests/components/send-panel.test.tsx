@@ -45,16 +45,18 @@ const estimate: Estimate = {
   cost_usd: 0.11,
   models: ['a/model'],
   correction: null,
+  unpriced: null,
 }
 
 function open(
   models: { model: SendModel; name: string }[] = [{ model, name: 'A model' }],
   saved: SendModel | null = null,
+  estimated: Estimate = estimate,
 ) {
   vi.spyOn(commands, 'getProject').mockResolvedValue(project)
   vi.spyOn(commands, 'listSendModels').mockResolvedValue(models)
   vi.spyOn(commands, 'getDefaultSendModel').mockResolvedValue(saved)
-  vi.spyOn(commands, 'estimateChapterSend').mockResolvedValue(estimate)
+  vi.spyOn(commands, 'estimateChapterSend').mockResolvedValue(estimated)
   vi.spyOn(commands, 'getOpenrouterSpend').mockRejectedValue(new Error('offline'))
   queryClient.setQueryData(projectKey, project)
   return render(
@@ -119,6 +121,29 @@ describe('Send, on one screen', () => {
   })
 })
 
+describe('A model OpenRouter cannot price', () => {
+  it('still sends on its key, with the warning and no estimate or cap', async () => {
+    const gemini = { source: 'gemini', model: 'gemini-flash-latest', effort: null } as const
+    const unpriced =
+      "OpenRouter's price list has no gemini-flash-latest, so Koharu can't estimate it or hold it to the cap. What it costs shows in Gemini's console."
+    open([{ model: gemini, name: 'Gemini Flash Latest' }], gemini, {
+      ...estimate,
+      cost_usd: 0,
+      models: ['gemini/gemini-flash-latest'],
+      unpriced,
+    })
+    expect(
+      await screen.findByRole('button', {
+        name: /Send on your Gemini key \(cost unknown, no cap\)/,
+      }),
+    ).toBeEnabled()
+    expect(screen.getByText(unpriced)).toBeInTheDocument()
+    expect(screen.getByText('Unknown')).toBeInTheDocument()
+    expect(screen.getByText("Doesn't hold this Send: its cost isn't known.")).toBeInTheDocument()
+    expect(screen.queryByText(/list price/)).not.toBeInTheDocument()
+  })
+})
+
 describe('Reasoning off', () => {
   it('is offered only for a model whose source says it can stop reasoning', async () => {
     const asked = vi.spyOn(commands, 'sendModelTurnsOff').mockResolvedValue(true)
@@ -180,11 +205,17 @@ describe('Choose models', () => {
   const local = { source: 'lm_studio', model: 'qwen', effort: null } as const
 
   it('lists every model by source with its switch, and the picker follows a switch', async () => {
-    const switches = vi.spyOn(commands, 'listModelSwitches').mockResolvedValue([
-      { choice: { model, name: 'A model' }, shown: true },
-      { choice: { model: other, name: 'Other' }, shown: false },
-      { choice: { model: local, name: 'Qwen' }, shown: true },
-    ])
+    const switches = vi.spyOn(commands, 'listModelSwitches').mockResolvedValue({
+      switches: [
+        { choice: { model, name: 'A model' }, shown: true },
+        { choice: { model: other, name: 'Other' }, shown: false },
+        { choice: { model: local, name: 'Qwen' }, shown: true },
+      ],
+      failed: [
+        { source: 'claude', error: 'failed to decode claude response' },
+        { source: 'lm_studio', error: 'lm-studio request failed' },
+      ],
+    })
     const saved = vi.spyOn(commands, 'setSendModelShown').mockResolvedValue(null)
     open()
     expect(switches).not.toHaveBeenCalled()
@@ -196,6 +227,12 @@ describe('Choose models', () => {
     expect(screen.getByRole('region', { name: 'Gemini, on your key' })).toHaveTextContent(
       'Add a Gemini key',
     )
+    // A list that failed on a key says why instead of asking for the key.
+    const claude = screen.getByRole('region', { name: 'Claude, on your key' })
+    expect(claude).toHaveTextContent(
+      "Claude's model list didn't load: failed to decode claude response",
+    )
+    expect(claude).not.toHaveTextContent('Add a Claude key')
 
     // A source folds shut, and stays folded the next time.
     await userEvent.click(screen.getByRole('button', { name: /^OpenRouter/ }))

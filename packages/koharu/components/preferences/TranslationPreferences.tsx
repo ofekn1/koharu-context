@@ -64,6 +64,10 @@ export function TranslationPreferences({
       title={t('settings.translation.title')}
       description={t('settings.translation.description')}
     >
+      {/* Fork: upstream's page sets the built-in translation only; say so, since Send does the real one. */}
+      <p className='-mt-4 max-w-xl rounded-lg border border-border/70 bg-foreground/[0.03] px-3 py-2 text-[12px] leading-5'>
+        {t('settings.translation.builtInNote')}
+      </p>
       <PreferenceSection
         title={t('settings.translation.model')}
         description={t('settings.translation.modelDescription')}

@@ -10,6 +10,9 @@
 //! earlier run's English) is replaced. A line whose Japanese changed since the run was sent is
 //! stale, and is left alone unless he ticks it too.
 //!
+//! A line with no Japanese is left out and listed: Koharu's scene refuses a translation on a block
+//! with no source text, and one such line in the patch would fail the whole write.
+//!
 //! The write is its own producer, [`PRODUCER`]. The scene lets a producer replace only its own
 //! output, so Koharu's Translate leaves the written lines alone, and the write releases what
 //! another author holds before it writes. The generation's model names the run, which is how the
@@ -22,7 +25,11 @@ use koharu_scene::{
 use serde::Serialize;
 use specta::Type;
 
-use crate::{runs::ChapterTranslation, send::ChapterBlock, tags::BlockType};
+use crate::{
+    runs::ChapterTranslation,
+    send::{ChapterBlock, NeedsOcr},
+    tags::BlockType,
+};
 
 /// The write's producer.
 pub const PRODUCER: &str = "cfmt.send";
@@ -78,6 +85,10 @@ pub struct WritePlan {
     /// Text layers Send translates that the run has no English for: missing from its reply, or
     /// added or tagged since. They keep what they hold.
     pub no_translation: Vec<EntityId>,
+    /// Text layers that need OCR (`ChapterBlock::needs_ocr`), but not_text ones: nothing is written
+    /// to them, whatever the run holds, until OCR reads their page. One with no Japanese that holds
+    /// text the user, an agent or a run wrote is counted unchanged.
+    pub no_japanese: Vec<NeedsOcr>,
 }
 
 /// What writing `run`, the run `reference` (`<variant>/<run id>`) names, would do to `blocks`. Text
@@ -101,6 +112,27 @@ pub fn plan(blocks: &[ChapterBlock], reference: &str, run: &ChapterTranslation) 
             continue;
         }
         let held = block.held.as_ref();
+        if block.no_japanese() {
+            if block.tags.block_type != BlockType::NotText {
+                // One holding done text has it on purpose, and keeps it.
+                if block.needs_ocr() {
+                    plan.no_japanese.push(NeedsOcr {
+                        layer: block.layer,
+                        page: block.page,
+                    });
+                } else {
+                    plan.unchanged += 1;
+                }
+                continue;
+            }
+            // A not_text block holding nothing has nothing to clear, and Koharu can't hold even an
+            // empty translation on it without source text. One that holds text has its source
+            // text, empty or not, so it's cleared as usual.
+            if held.is_none() {
+                plan.unchanged += 1;
+                continue;
+            }
+        }
         let held_text = held.map(|held| held.text.as_str());
         let mut sent = None;
         let (kind, text) = if block.tags.block_type == BlockType::NotText {
@@ -219,7 +251,8 @@ mod tests {
         tags::TagEdit,
     };
 
-    /// One page with a block per (source, tags edit, what Koharu holds and who wrote it).
+    /// One page with a block per (source, tags edit, what Koharu holds and who wrote it). An empty
+    /// source is a block OCR never read: it has no source text.
     async fn chapter(
         session: &mut Session,
         blocks: &[(&str, Option<TagEdit>, Option<(&str, bool)>)],
@@ -231,13 +264,15 @@ mod tests {
                 let page = edit.add_page(PageDraft::new("001", 800.0, 1200.0), At::End)?;
                 for (source, _, _) in blocks {
                     let content = edit.add_text_content(page, At::End)?;
-                    edit.set(
-                        content,
-                        &SourceText {
-                            text: Authored::user((*source).to_owned()),
-                            language: None,
-                        },
-                    )?;
+                    if !source.is_empty() {
+                        edit.set(
+                            content,
+                            &SourceText {
+                                text: Authored::user((*source).to_owned()),
+                                language: None,
+                            },
+                        )?;
+                    }
                     edit.add_text_layer(
                         page,
                         At::End,
@@ -576,5 +611,101 @@ mod tests {
         assert_eq!(plan.agent[0].held.as_deref(), Some("Tomo, wait!"));
         // The second already holds the run's English, so there's nothing to list.
         assert_eq!(plan.unchanged, 1);
+    }
+
+    #[tokio::test]
+    async fn a_page_ocr_never_read_is_left_out_and_the_rest_is_written() {
+        let mut session = Session::memory().await.unwrap();
+        chapter(
+            &mut session,
+            &[
+                ("トモ！", None, Some(("Tomo!", false))),
+                ("", None, None),
+                ("", Some(TagEdit::Translate(false)), None),
+                ("", Some(TagEdit::BlockType(BlockType::NotText)), None),
+            ],
+        )
+        .await;
+        let blocks = send::blocks(&session.snapshot()).unwrap();
+
+        // Send sends only the line with Japanese.
+        let sent = send::tests::chapter(&send::tests::series(), &blocks);
+        assert_eq!(sent.lines.len(), 1);
+        assert_eq!(sent.sent[0].layer, blocks[0].layer);
+
+        // A run from before Send left them out has English for the empty lines too.
+        let translation = run(&blocks, &[Some("Tomo!!"), Some("Huh?"), None, None]);
+        let plan = super::plan(&blocks, "send/20261022-101500", &translation);
+        assert_eq!(plan.write.len(), 1);
+        assert_eq!(plan.write[0].layer, blocks[0].layer);
+        let layers = plan
+            .no_japanese
+            .iter()
+            .map(|line| line.layer)
+            .collect::<Vec<_>>();
+        assert_eq!(layers, [blocks[1].layer, blocks[2].layer]);
+        assert!(plan.no_japanese.iter().all(|line| line.page == 1));
+        assert!(plan.no_translation.is_empty());
+        assert_eq!(plan.unchanged, 1);
+
+        let lines = plan.write.iter().collect::<Vec<_>>();
+        let freed = release(&session.snapshot(), &lines).unwrap();
+        session
+            .commit(
+                freed,
+                &koharu_scene::Cause::user("test"),
+                koharu_scene::Step::Own,
+            )
+            .await
+            .unwrap();
+        let patch = write(&session.snapshot(), &lines, "send/20261022-101500").unwrap();
+        session
+            .commit(
+                patch,
+                &koharu_scene::Cause::user("test"),
+                koharu_scene::Step::Own,
+            )
+            .await
+            .unwrap();
+        let held = send::blocks(&session.snapshot())
+            .unwrap()
+            .into_iter()
+            .map(|block| block.held.map(|held| held.text))
+            .collect::<Vec<_>>();
+        assert_eq!(held, [Some("Tomo!!".to_owned()), None, None, None]);
+
+        // A box the user added and typed English into has no Japanese on purpose: kept, not listed.
+        let mut blocks = blocks;
+        blocks[1].held = Some(Held {
+            text: "Note".into(),
+            typed: true,
+            run: None,
+            agent: false,
+        });
+        let plan = super::plan(&blocks, "send/20261022-101500", &translation);
+        assert_eq!(
+            plan.no_japanese,
+            [NeedsOcr {
+                layer: blocks[2].layer,
+                page: 1
+            }]
+        );
+        assert!(plan.typed.is_empty());
+
+        // Stage 1's draft isn't done text, so the line still needs OCR, and keeps the draft.
+        blocks[1].held = Some(Held {
+            text: "Huh?".into(),
+            typed: false,
+            run: None,
+            agent: false,
+        });
+        let plan = super::plan(&blocks, "send/20261022-101500", &translation);
+        let layers = plan
+            .no_japanese
+            .iter()
+            .map(|line| line.layer)
+            .collect::<Vec<_>>();
+        assert_eq!(layers, [blocks[1].layer, blocks[2].layer]);
+        assert!(plan.write.iter().all(|line| line.layer != blocks[1].layer));
     }
 }

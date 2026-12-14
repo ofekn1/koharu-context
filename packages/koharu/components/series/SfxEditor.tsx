@@ -29,6 +29,22 @@ function sfxRow(sfx?: Sfx): Row {
   }
 }
 
+/** Saves the SFX list as edited. A row left empty is dropped; a half-filled one is refused, and
+ * the error toast says why. */
+async function saveSfx(rows: Row[]): Promise<void> {
+  const sfx = rows
+    .filter((row) => row.forms.trim() || row.english.trim() || row.note.trim())
+    .map((row) => ({
+      source_ja: splitList(row.forms),
+      english: row.english.trim(),
+      note: optional(row.note),
+    }))
+  await call(commands.saveSfxGlossary, sfx)
+  await refresh(sfxKey)
+}
+
+const owner = { series: null, editor: 'SFX glossary', save: saveSfx }
+
 /** The SFX glossary shared by every series, opened from the series list. A block of type
  * sfx picks from it, which writes the first form and the English on the block as the user's. Send
  * never gets it. */
@@ -36,7 +52,7 @@ export function SfxEditor() {
   const glossary = useSfxGlossary()
   const saved = useMemo(() => (glossary.data ?? []).map(sfxRow), [glossary.data])
   // Kept under the series home's drafts, so opening a series and coming back loses nothing.
-  const [draft, setDraft] = useDraft<Row[]>('sfx')
+  const [draft, setDraft] = useDraft<Row[]>('sfx', owner)
   const rows = draft ?? saved
   const dirty = draft !== undefined
   const [saving, setSaving] = useState(false)
@@ -47,16 +63,7 @@ export function SfxEditor() {
   const save = async () => {
     setSaving(true)
     try {
-      // A row left empty is dropped; a half-filled one is refused, and the error toast says why.
-      const sfx = rows
-        .filter((row) => row.forms.trim() || row.english.trim() || row.note.trim())
-        .map((row) => ({
-          source_ja: splitList(row.forms),
-          english: row.english.trim(),
-          note: optional(row.note),
-        }))
-      await call(commands.saveSfxGlossary, sfx)
-      await refresh(sfxKey)
+      await saveSfx(rows)
       setDraft(() => undefined)
     } catch {
       // The error toast says why; the rows stay as typed.

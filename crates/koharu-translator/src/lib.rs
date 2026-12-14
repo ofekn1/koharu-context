@@ -21,6 +21,14 @@ pub use language::Language;
 pub use model::{GenerationConfig, Model, ModelSelection, Quantization};
 pub(crate) use model::{ModelGeneration, QuantizationDefinition, display_name};
 pub use provider::{Provider, ProviderConfig, ProvidersConfig};
+pub use remote::ListFailure;
+
+/// Every model Koharu can translate with, and the providers whose list didn't load.
+#[derive(Clone, Debug)]
+pub struct ModelList {
+    pub models: Vec<Model>,
+    pub failed: Vec<ListFailure>,
+}
 
 #[derive(Clone)]
 pub struct Translator {
@@ -159,7 +167,7 @@ impl Translator {
     }
 
     #[tracing::instrument(skip_all)]
-    pub async fn models() -> anyhow::Result<Vec<Model>> {
+    pub async fn models() -> anyhow::Result<ModelList> {
         static CLIENT: tokio::sync::OnceCell<reqwest::Client> = tokio::sync::OnceCell::const_new();
 
         let providers = ProvidersConfig::load()?;
@@ -172,8 +180,9 @@ impl Translator {
             })
             .await?;
         let mut models = local::models();
-        models.extend(remote::models(client, &providers).await);
-        Ok(models)
+        let (remote, failed) = remote::models(client, &providers).await;
+        models.extend(remote);
+        Ok(ModelList { models, failed })
     }
 
     async fn local(&self, selection: &ModelSelection) -> Result<Arc<LocalTranslator>> {

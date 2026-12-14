@@ -1,12 +1,12 @@
 'use client'
 
 import { useQuery } from '@tanstack/react-query'
-import { useCallback, useState } from 'react'
+import { useCallback, useRef, useState } from 'react'
 import { create } from 'zustand'
 
 import { call } from '@/lib/backend'
-import { pageKey, pagesKey, projectKey, refresh } from '@/lib/queries'
-import { commands } from '@koharu/bridge/protocol'
+import { pageKey, pagesKey, projectKey, queryClient, refresh } from '@/lib/queries'
+import { commands, type SeriesSummary } from '@koharu/bridge/protocol'
 
 export const seriesListKey = ['series-list'] as const
 export const seriesKey = (id: string) => ['series', id] as const
@@ -40,18 +40,43 @@ export async function chapterOpened(series: string): Promise<void> {
   await refresh(projectKey, pagesKey, pageKey, seriesListKey, seriesKey(series))
 }
 
+/** The editor a draft belongs to: its series (null for the SFX list, which every series shares)
+ * and its name, for the question asked when the window closes, and how its draft is saved without
+ * the editor on screen. */
+export type DraftOwner<T> = {
+  series: string | null
+  editor: string
+  save: (draft: T) => Promise<void>
+}
+
+/** Where a draft is, by its series' title as the series list has it now, so a rename made since the
+ * edit began shows. */
+function whereOf(series: string | null): string {
+  if (series === null) return 'All series'
+  const list = queryClient.getQueryData<SeriesSummary[]>(seriesListKey)
+  return list?.find((entry) => entry.id === series)?.title ?? series
+}
+
+type Stored = { value: unknown; owner: DraftOwner<unknown> }
+
 // Unsaved edits on the series home, by editor and series. Kept outside the editors, so leaving
 // them (another tab, another series, a chapter, Settings) loses nothing: they come back as they
 // were left, still unsaved. No entry means nothing is being edited.
-const useDrafts = create<{ drafts: Record<string, unknown> }>(() => ({ drafts: {} }))
+const useDrafts = create<{ drafts: Record<string, Stored> }>(() => ({ drafts: {} }))
 
 /** An editor's unsaved draft: in the series home's store under `key`, or only in the component with
- * `key` null. Undefined while nothing is being edited. */
+ * `key` null. Undefined while nothing is being edited. `owner` is kept with a stored draft, as it
+ * stands at the latest edit. */
 export function useDraft<T>(
   key: string | null,
+  owner: DraftOwner<T>,
 ): [T | undefined, (update: (draft: T | undefined) => T | undefined) => void] {
   const [local, setLocal] = useState<T>()
-  const stored = useDrafts((state) => (key ? (state.drafts[key] as T | undefined) : undefined))
+  const stored = useDrafts((state) =>
+    key ? (state.drafts[key]?.value as T | undefined) : undefined,
+  )
+  const latest = useRef(owner)
+  latest.current = owner
   const set = useCallback(
     (update: (draft: T | undefined) => T | undefined) => {
       if (!key) {
@@ -60,15 +85,51 @@ export function useDraft<T>(
       }
       useDrafts.setState((state) => {
         const drafts = { ...state.drafts }
-        const next = update(drafts[key] as T | undefined)
+        const next = update(drafts[key]?.value as T | undefined)
         if (next === undefined) delete drafts[key]
-        else drafts[key] = next
+        else drafts[key] = { value: next, owner: latest.current as DraftOwner<unknown> }
         return { drafts }
       })
     },
     [key],
   )
   return [key ? stored : local, set]
+}
+
+/** Whether the draft under `key` has unsaved changes, for the dot on its editor's tab. */
+export function useUnsaved(key: string): boolean {
+  return useDrafts((state) => key in state.drafts)
+}
+
+export type Unsaved = { key: string; where: string; editor: string }
+
+/** Every unsaved draft, in the order the edits began. */
+export function unsavedDrafts(): Unsaved[] {
+  return Object.entries(useDrafts.getState().drafts).map(([key, { owner }]) => ({
+    key,
+    where: whereOf(owner.series),
+    editor: owner.editor,
+  }))
+}
+
+/** Saves every unsaved draft in turn, as its editor's Save does, and drops each once it's saved.
+ * Stops at the first that fails, which keeps its draft, and answers which and why; null when all
+ * are saved. */
+export async function saveAllDrafts(): Promise<string | null> {
+  for (const [key, { value, owner }] of Object.entries(useDrafts.getState().drafts)) {
+    try {
+      await owner.save(value)
+    } catch (error) {
+      return `${whereOf(owner.series)}, ${owner.editor}: ${error instanceof Error ? error.message : String(error)}`
+    }
+    useDrafts.setState((state) => {
+      // An edit made while it saved stays unsaved.
+      if (state.drafts[key]?.value !== value) return state
+      const { [key]: _saved, ...drafts } = state.drafts
+      return { drafts }
+    })
+  }
+  return null
 }
 
 /** Drops a series' drafts, once it's deleted. */

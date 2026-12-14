@@ -11,10 +11,10 @@
 //! series home's fields and keeps version 2's as they are, so the Python harness reads a series made
 //! here. Version 4 adds each entry's *Always send* pin. Version 5 adds the name scan's
 //! *Not a name* words and each term's category, neither of which Send gets, and drops the harness's
-//! scoring fields (`renderings`, `variants`). A series
-//! whose switch is on sends its summary, notes and style rules, never the synopsis. `style` and the
-//! switch came then as optional fields of version 5, so a series saved before them loads unchanged,
-//! with the switch off. Version 6 drops the saved OCR fixes (`ocr_fixes`), a removed feature.
+//! scoring fields (`renderings`, `variants`). A series whose switch is on sends its summary,
+//! translation notes (`notes`) and style rules, never the personal notes (`synopsis`). `style` and
+//! the switch came then as optional fields of version 5, so a series saved before them loads
+//! unchanged, with the switch off. Version 6 drops the saved OCR fixes (`ocr_fixes`), a removed feature.
 //! The gallery's site addresses, the series' page on a site and each chapter's, came later as
 //! optional fields of version 6, so a series saved before them loads unchanged, with none. So did
 //! the fonts per tag ([`crate::font`]), with none set. Only a change an older file can't load as it
@@ -119,12 +119,14 @@ pub struct Series {
     pub series: String,
     pub title: Option<String>,
     pub summary: Option<String>,
+    /// The window's *Personal notes*: the user's own, never sent.
     pub synopsis: Option<String>,
+    /// The window's *Translation notes*, which Send gets with the summary.
     pub notes: Option<String>,
     /// How the series' English is written: honorifics, swearing, spelling, ellipses, SFX.
     #[serde(default)]
     pub style: Option<String>,
-    /// Send sends the summary, the notes and the style rules. Off until the user turns it on for
+    /// Send sends the summary, the translation notes and the style rules. Off until the user turns it on for
     /// the series, once they're ready for every line to follow.
     #[serde(default)]
     pub send_series_text: bool,

@@ -18,6 +18,7 @@ import { useChapterView } from './api'
 import { SendModelLoad } from './LoadedModels'
 import { ModelPicker, useCallModel } from './ModelPicker'
 import { contextFor, loadLocal, needsLoad, useLocalModel } from './models'
+import { PageLinks } from './RunsPanel'
 import {
   chooseEnglish,
   dollars,
@@ -71,6 +72,8 @@ export function SendPanel({
   const [cap, setCap] = useState(() => send.default_cap_usd.toFixed(2))
   const capUsd = Number(cap)
   const cost = estimate.data?.cost_usd
+  // A hosted model OpenRouter can't price: it still sends, without an estimate or a cap.
+  const unpriced = estimate.data?.unpriced ?? null
   const overCap = cost !== undefined && cost > capUsd
   const ready = Boolean(estimate.data) && capUsd > 0 && !overCap && started === null && !noModel
   const context = estimate.data ? contextFor(estimate.data) : null
@@ -114,14 +117,23 @@ export function SendPanel({
         )}
         <p
           className='text-[12px] leading-[17px] text-muted-foreground'
-          title='The rest are not_text or have Translate off.'
+          title='The rest are not_text, have Translate off or have no Japanese.'
         >
           {send.sent} of {send.blocks} lines go out, in one call, with every line&apos;s{' '}
           {whosWhoOn ? 'tags' : 'type'}
-          {send.series_text ? ", and the series' summary, notes and style rules" : ''}.
+          {send.series_text ? ", and the series' summary, translation notes and style rules" : ''}.
         </p>
       </div>
 
+      {send.no_japanese.length > 0 && (
+        <Warning>
+          <span title="OCR read nothing for them, or didn't run on their page: the editor's Process menu runs it.">
+            {send.no_japanese.length} line{send.no_japanese.length === 1 ? ' has' : 's have'} no
+            Japanese, so Send leaves {send.no_japanese.length === 1 ? 'it' : 'them'} out. Run OCR
+            first: <PageLinks lines={send.no_japanese} />
+          </span>
+        </Warning>
+      )}
       {send.glossary.length > 0 && <GlossaryPick entries={send.glossary} pick={glossary} />}
       {missing.length > 0 && <MissingNames names={missing} />}
       <UnlistedNames send={send} onAdd={onAdd} />
@@ -162,6 +174,7 @@ export function SendPanel({
           </span>
         </Warning>
       )}
+      {unpriced && <Warning>{unpriced}</Warning>}
 
       <div className='grid gap-2.5 rounded-lg bg-foreground/[0.04] p-3 text-[12px] leading-[17px]'>
         {estimate.isPending && estimate.fetchStatus !== 'idle' ? (
@@ -186,14 +199,14 @@ export function SendPanel({
             <div className='flex items-baseline justify-between gap-2'>
               <span className='text-[13px]'>Estimate</span>
               <span className='text-[20px] leading-none font-semibold tabular-nums'>
-                {dollars(estimate.data.cost_usd)}
+                {unpriced ? 'Unknown' : dollars(estimate.data.cost_usd)}
               </span>
             </div>
             <span className='text-muted-foreground tabular-nums'>
               {estimate.data.calls} call · {estimate.data.input_tokens.toLocaleString()} in ·{' '}
               {estimate.data.output_tokens.toLocaleString()} out
             </span>
-            {hosted && (
+            {hosted && !unpriced && (
               <span className='text-muted-foreground'>
                 At {hosted}&apos;s list price: nothing if the key is on a free tier, which Koharu
                 can&apos;t tell.
@@ -221,7 +234,9 @@ export function SendPanel({
             <span className={overCap ? 'text-destructive' : 'text-muted-foreground'}>
               {overCap
                 ? 'The estimate is over this cap, so Send is refused.'
-                : 'Refused if the estimate is over it; stops before any call that would cross it.'}
+                : unpriced
+                  ? "Doesn't hold this Send: its cost isn't known."
+                  : 'Refused if the estimate is over it; stops before any call that would cross it.'}
             </span>
             {/* A hosted API shows a key's spend only in its console: no line for a Send there. */}
             {!hosted && (
@@ -267,6 +282,10 @@ export function SendPanel({
         ) : local ? (
           <>
             <Send className='size-3.5' /> Send on this PC (free)
+          </>
+        ) : hosted && unpriced ? (
+          <>
+            <Send className='size-3.5' /> Send on your {hosted} key (cost unknown, no cap)
           </>
         ) : hosted ? (
           <>
@@ -336,6 +355,7 @@ function Corrected({ estimate }: { estimate: Estimate }) {
 /** How many of the warnings below wait in Send, for its row while it's closed. */
 export const sendWarnings = (send: ChapterSend, whosWhoOn: boolean) =>
   [
+    send.no_japanese.length > 0,
     send.glossary.some((entry) => !entry.english && entry.lines > 0),
     send.unlisted.length > 0,
     send.reviewed < send.blocks,

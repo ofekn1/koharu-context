@@ -6,6 +6,7 @@ import { useEffect, useState, type FormEvent } from 'react'
 
 import { gallery } from '@/components/gallery/GalleryPreferences'
 import { SiteChapterPicker, type SitePick } from '@/components/gallery/SiteChapterPicker'
+import { pageTimer } from '@/components/gallery/sites'
 import { call } from '@/lib/backend'
 import { commands, type ProjectSummary, type Series, type SitePages } from '@koharu/bridge/protocol'
 import { Button } from '@koharu/ui/components/button'
@@ -51,7 +52,7 @@ const sources: { value: Source; label: string; hint: string; icon: typeof Folder
 
 /** A site chapter's download, from its first page to the chapter opening or failing. */
 type Download =
-  | { state: 'downloading'; site: string; pages: SitePages | null }
+  | { state: 'downloading'; site: string; pages: SitePages | null; left: string | null }
   | { state: 'failed'; error: string }
 
 export function AddChapterDialog({
@@ -112,12 +113,15 @@ export function AddChapterDialog({
     (source !== 'site' || sitePick !== null)
 
   const addFromSite = async (pick: SitePick) => {
-    setDownload({ state: 'downloading', site: pick.site, pages: null })
+    setDownload({ state: 'downloading', site: pick.site, pages: null, left: null })
     const pages = new Channel<SitePages>()
-    pages.onmessage = (progress) =>
+    const timer = pageTimer()
+    pages.onmessage = (progress) => {
+      const left = timer(progress)
       setDownload((current) =>
-        current?.state === 'downloading' ? { ...current, pages: progress } : current,
+        current?.state === 'downloading' ? { ...current, pages: progress, left } : current,
       )
+    }
     try {
       // Not `call`: a failure is the dialog's own step, not a toast.
       await commands.addSiteChapter(
@@ -186,7 +190,7 @@ export function AddChapterDialog({
               <span className='flex'>
                 <span className='flex-1'>
                   {download.pages
-                    ? `Page ${download.pages.done} of ${download.pages.total}`
+                    ? `Page ${download.pages.done} of ${download.pages.total}${download.left ? ` · ${download.left}` : ''}`
                     : 'Reading the chapter…'}
                 </span>
                 <span className='text-[11px] text-muted-foreground'>from {download.site}</span>

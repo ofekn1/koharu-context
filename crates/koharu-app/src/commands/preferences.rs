@@ -210,5 +210,5 @@ pub(crate) async fn get_preferences() -> std::result::Result<Preferences, Error>
 #[tauri::command]
 #[specta::specta]
 pub(crate) async fn get_translation_models() -> std::result::Result<Vec<Model>, Error> {
-    Ok(koharu_translator::Translator::models().await?)
+    Ok(koharu_translator::Translator::models().await?.models)
 }

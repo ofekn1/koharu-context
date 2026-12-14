@@ -155,6 +155,7 @@ walkdir = "2.5.0"
 base64 = "0.23.1"
 unicode-bidi = "0.3.18"
 criterion = { version = "0.8.2", features = ["html_reports"] }
+keepawake = "0.6.1"
 keyring = { version = "4.2.0", features = ["linux-keyutils-keyring-store"] }
 keyring-core = "1.0.0"
 linux-keyutils-keyring-store = "1.0.0"

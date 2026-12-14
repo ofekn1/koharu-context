@@ -111,6 +111,17 @@ const keyNames: Record<string, string> = {
 /** The keys besides characters a shortcut can be set to. */
 export const namedShortcutKey = (key: string) => Object.hasOwn(keyNames, key.toLowerCase())
 
+/** Fork: the key a shortcut reads from a key press, lowercased: the character the key types, or,
+ * on a layout where it types no Latin character, such as Hebrew, the letter the same key has on a
+ * US layout, as Windows apps take shortcuts and upstream's c8f8f642 does. A key that isn't a
+ * character keeps its `KeyboardEvent.key` name. */
+export function shortcutKey(event: Pick<KeyboardEvent, 'key' | 'code'>) {
+  const key = event.key.toLowerCase()
+  if (key.length !== 1 || /^[ -~]$/.test(key)) return key
+  const letter = /^Key([A-Z])$/.exec(event.code)
+  return letter ? letter[1].toLowerCase() : key
+}
+
 /** A shortcut's key as Settings and the tool bar show it. */
 export const shortcutLabel = (key: string) => {
   const lower = key.toLowerCase()

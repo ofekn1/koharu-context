@@ -22,6 +22,7 @@ imageproc = { workspace = true }
 koharu-ml = { workspace = true }
 koharu-config = { workspace = true }
 koharu-renderer = { workspace = true }
+koharu-runtime = { workspace = true }
 koharu-rasterizer = { workspace = true, features = ["native"] }
 koharu-scene = { workspace = true }
 koharu-translator = { workspace = true }

@@ -64,6 +64,9 @@ export function TitleBar() {
   const settingsOpen = useKoharuStore((state) => state.settingsOpen)
   const reading = useKoharuStore((state) => state.reading)
   const setReading = useKoharuStore((state) => state.setReading)
+  // Fork: the editor's page is out of sight while reading or while Settings covers it, so
+  // what acts on it waits. Upstream (7c90600f) turns these off for Settings and its reader too.
+  const editorShown = !reading && !settingsOpen
   const { importPages, importing } = useImportPages()
   const { run: exportProject, busy: exporting } = useCommand(
     ['export-project'],
@@ -110,7 +113,7 @@ export function TitleBar() {
             <MenubarContent>
               <MenubarSub>
                 <MenubarSubTrigger
-                  disabled={!project || importing || reading}
+                  disabled={!project || importing || !editorShown}
                   aria-busy={importing}
                   className='min-h-8 gap-1.5 px-2 py-1 text-xs'
                 >
@@ -153,7 +156,7 @@ export function TitleBar() {
                 Export script…
               </MenubarItem>
               <MenubarItem
-                disabled={!project || pages.length === 0 || reading}
+                disabled={!project || pages.length === 0 || !editorShown}
                 onClick={importScript}
               >
                 Import script…
@@ -171,9 +174,9 @@ export function TitleBar() {
           </MenubarMenu>
 
           <MenubarMenu>
-            {/* Fork: nothing can be edited while reading, so the Edit and Process menus, and
-                File's imports, wait for Edit. Upstream leaves them open in its reader. */}
-            <MenubarTrigger disabled={reading}>{t('menu.edit')}</MenubarTrigger>
+            {/* Fork: nothing can be edited while reading or in Settings, so the Edit and Process
+                menus, and File's imports, wait for the editor. */}
+            <MenubarTrigger disabled={!editorShown}>{t('menu.edit')}</MenubarTrigger>
             <MenubarContent>
               <MenubarItem
                 disabled={!project?.can_undo}
@@ -230,7 +233,7 @@ export function TitleBar() {
           </MenubarMenu>
 
           <MenubarMenu>
-            <MenubarTrigger disabled={reading}>{t('menu.process')}</MenubarTrigger>
+            <MenubarTrigger disabled={!editorShown}>{t('menu.process')}</MenubarTrigger>
             <MenubarContent>
               <MenubarItem
                 disabled={!project || pages.length === 0}
@@ -273,7 +276,7 @@ export function TitleBar() {
           <MenubarMenu>
             <MenubarTrigger>{t('menu.view')}</MenubarTrigger>
             <MenubarContent>
-              <MenubarItem disabled={!page || reading} onClick={requestCanvasFit}>
+              <MenubarItem disabled={!page || !editorShown} onClick={requestCanvasFit}>
                 {t('menu.fit')}
               </MenubarItem>
             </MenubarContent>

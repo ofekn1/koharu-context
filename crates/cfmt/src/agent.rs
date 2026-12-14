@@ -159,7 +159,15 @@ pub fn read(snapshot: &Snapshot, pages: &[EntityId]) -> Result<Vec<ReadPage>> {
 pub struct Glossary {
     pub series: String,
     pub title: String,
-    /// The user's notes on the series, which Send gets with the summary.
+    /// Two or three sentences of who and where, which Send gets with the translation notes and
+    /// style.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub summary: Option<String>,
+    /// The window's *Personal notes*: the user's own, which can run ahead of most chapters, so
+    /// Send never gets it.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub synopsis: Option<String>,
+    /// The window's *Translation notes*, which Send gets with the summary.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub notes: Option<String>,
     /// How the series' English is written, which Send follows.
@@ -223,6 +231,8 @@ pub fn glossary(series: &Series, blocks: Option<&[ChapterBlock]>) -> Glossary {
     Glossary {
         series: series.series.clone(),
         title: series.display_title().to_owned(),
+        summary: given(&series.summary),
+        synopsis: given(&series.synopsis),
         notes: given(&series.notes),
         style: given(&series.style),
         characters: series
@@ -870,5 +880,19 @@ mod tests {
 
         let elsewhere = serde_json::to_value(glossary(&series, None)).unwrap();
         assert!(elsewhere["characters"][0].get("lines").is_none());
+    }
+
+    #[test]
+    fn the_glossary_gives_the_series_text_that_is_filled_in() {
+        let mut series = Series::new("test", Some("Test".into()));
+        series.summary = Some("Tomo guards the sanctum.".into());
+        series.synopsis = Some("  ".into());
+        series.style = Some("- Spelling: US.".into());
+
+        let read = serde_json::to_value(glossary(&series, None)).unwrap();
+        assert_eq!(read["summary"], "Tomo guards the sanctum.");
+        assert_eq!(read["style"], "- Spelling: US.");
+        assert!(read.get("synopsis").is_none());
+        assert!(read.get("notes").is_none());
     }
 }

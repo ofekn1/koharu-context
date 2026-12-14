@@ -40,6 +40,7 @@ import { supportedLanguages } from '@/lib/i18n'
 import {
   namedShortcutKey,
   receivePreferences,
+  shortcutKey,
   shortcutLabel,
   useKoharuStore,
   type ShortcutAction,
@@ -370,7 +371,7 @@ function ShortcutPreferences() {
                   setShortcut(action, '')
                 } else if (event.key.trim().length === 1 || namedShortcutKey(event.key)) {
                   event.preventDefault()
-                  setShortcut(action, event.key)
+                  setShortcut(action, shortcutKey(event))
                 }
               }}
             />

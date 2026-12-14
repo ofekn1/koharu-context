@@ -121,12 +121,28 @@ export function missingChapters(
   return { more, earlier }
 }
 
+/** A chapter download's time left, from the time its pages have taken so far, for each page count
+ * the download sends. Nothing until two pages are in, so the wait for the first doesn't stand for
+ * every page, and nothing once the last is in. */
+export function pageTimer(): (progress: SitePages) => string | null {
+  let started: number | null = null
+  return ({ done, total }) => {
+    const now = Date.now()
+    started ??= now
+    if (done < 2 || done >= total) return null
+    const left = ((now - started) / done) * (total - done)
+    return left < 60_000 ? 'under a minute left' : `about ${Math.round(left / 60_000)} min left`
+  }
+}
+
 export type AddRow = {
   url: string
   id: string
   title: string
   state: 'waiting' | 'adding' | 'failed'
   pages: SitePages | null
+  /** The time left in its download, from `pageTimer`, while one is under way. */
+  left: string | null
   error: string | null
 }
 
@@ -202,12 +218,18 @@ async function run(series: string): Promise<void> {
     const job = useSiteAdding.getState().jobs[series]
     const row = job?.rows.find((listed) => listed.state === 'waiting')
     if (!job || !row || job.stopping) break
-    setRow(series, row.url, { state: 'adding', pages: null, error: null })
+    setRow(series, row.url, { state: 'adding', pages: null, left: null, error: null })
     report(series, job.title, `${row.id}…`)
     const pages = new Channel<SitePages>()
+    const timer = pageTimer()
     pages.onmessage = (progress) => {
-      setRow(series, row.url, { pages: progress })
-      report(series, job.title, `${row.id}, page ${progress.done} of ${progress.total}`)
+      const left = timer(progress)
+      setRow(series, row.url, { pages: progress, left })
+      report(
+        series,
+        job.title,
+        `${row.id}, page ${progress.done} of ${progress.total}${left ? `, ${left}` : ''}`,
+      )
     }
     try {
       await commands.addSiteChapter(series, row.id, row.title, row.url, null, false, pages)
@@ -250,7 +272,13 @@ export function startAdding(
         title,
         running: false,
         stopping: false,
-        rows: sorted.map((row) => ({ ...row, state: 'waiting', pages: null, error: null })),
+        rows: sorted.map((row) => ({
+          ...row,
+          state: 'waiting',
+          pages: null,
+          left: null,
+          error: null,
+        })),
       },
     },
   }))
@@ -259,7 +287,7 @@ export function startAdding(
 
 /** Tries a failed chapter again, after any still waiting. */
 export function retryAdding(series: string, url: string): void {
-  setRow(series, url, { state: 'waiting', error: null })
+  setRow(series, url, { state: 'waiting', left: null, error: null })
   void run(series)
 }
 

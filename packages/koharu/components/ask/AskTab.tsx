@@ -128,6 +128,15 @@ function AskChapter({ send }: { send: ChapterSend }) {
     ? selected.filter((layer) => !open.setup.lines.some((line) => line.layer === layer))
     : []
   const started = Boolean(open?.turns.length)
+  // The setup folds to its summary from the first question on, while the reply is still coming,
+  // so the thread has room for it.
+  const running = useAskState((state) => state.started) !== null
+  const asked = started || running
+
+  // Clear Change when a first ask fails or stops before a reply, so the retry still folds.
+  useEffect(() => {
+    if (!asked) setChanging(false)
+  }, [asked])
 
   return (
     <div className='relative flex min-h-0 flex-1 flex-col text-[13px] leading-[18px]'>
@@ -176,7 +185,7 @@ function AskChapter({ send }: { send: ChapterSend }) {
             <p className='mx-3 mb-2 text-[12px] text-destructive'>{errorText(lines.error)}</p>
           )}
           {data &&
-            (started && !changing ? (
+            (asked && !changing ? (
               <SetupSummary
                 lines={data}
                 setup={open.setup}
@@ -184,13 +193,15 @@ function AskChapter({ send }: { send: ChapterSend }) {
                 onChange={() => setChanging(true)}
               />
             ) : (
-              <div className='mx-3 mb-2 max-h-[55%] shrink-0 overflow-y-auto'>
+              // As tall as it needs, shrinking and scrolling only when the thread would go
+              // under about four lines.
+              <div className='@container mx-3 mb-2 min-h-16 shrink overflow-y-auto'>
                 <SetupCard
                   open={open}
                   lines={data}
                   glossary={send.glossary}
                   readsImages={reads}
-                  onDone={started ? () => setChanging(false) : undefined}
+                  onDone={asked ? () => setChanging(false) : undefined}
                 />
               </div>
             ))}
@@ -389,7 +400,9 @@ function SetupCard({
           <div
             key={line.layer}
             className={cn(
-              'grid grid-cols-[30px_minmax(0,1fr)_112px] items-center gap-2 px-2 py-1.5',
+              // Narrow, as at 150% scaling, the switch goes under the line so the text keeps
+              // its width.
+              'grid grid-cols-[30px_minmax(0,1fr)] items-center gap-x-2 gap-y-1.5 px-2 py-1.5 @[24rem]:grid-cols-[30px_minmax(0,1fr)_112px]',
               n > 0 && 'border-t border-border',
               !line.rewrite && 'bg-black/20',
             )}
@@ -414,6 +427,7 @@ function SetupCard({
               id={line.id}
               rewrite={line.rewrite}
               onChange={(rewrite) => setRole(line.layer, rewrite)}
+              className='col-start-2 w-28 @[24rem]:col-start-auto @[24rem]:w-auto'
             />
           </div>
         ))}
@@ -430,7 +444,7 @@ function SetupCard({
           checked={setup.series_text}
           onCheckedChange={(on) => setSetup({ ...setup, series_text: on })}
         />
-        Series summary, notes and style rules
+        Series summary, translation notes and style rules
       </label>
       <PageSwitch
         pages={pagesOf(lines.lines)}
@@ -503,16 +517,21 @@ function RoleSwitch({
   id,
   rewrite,
   onChange,
+  className,
 }: {
   id: string
   rewrite: boolean
   onChange: (rewrite: boolean) => void
+  className?: string
 }) {
   return (
     <span
       role='group'
       aria-label={`${id}: Rewrite or Context`}
-      className='grid grid-cols-2 overflow-hidden rounded-md border border-border text-[11px]'
+      className={cn(
+        'grid grid-cols-2 overflow-hidden rounded-md border border-border text-[11px]',
+        className,
+      )}
     >
       {[
         { value: true, label: 'Rewrite' },
@@ -622,7 +641,7 @@ function Thread({ open, started }: { open: OpenAsk; started: boolean }) {
   }, [open.turns.length, running])
 
   return (
-    <div className='flex min-h-0 flex-1 flex-col gap-3 overflow-y-auto px-3 pt-1 pb-3'>
+    <div className='flex min-h-24 flex-1 flex-col gap-3 overflow-y-auto px-3 pt-1 pb-3'>
       <div className='flex-1' />
       {!started && running === null && <Starters />}
       {open.turns.map((turn, n) => (
@@ -915,6 +934,8 @@ function Composer({
   const estimate = useAskEstimate(model, open)
   const capUsd = send.default_cap_usd
   const cost = estimate.data?.estimate.cost_usd
+  // A hosted model OpenRouter can't price: it still asks, without an estimate or a cap.
+  const unpriced = estimate.data?.estimate.unpriced ?? null
   const pagesUsd = estimate.data?.pages_usd ?? null
   const local = isLocal(model)
   const overCap = !local && cost !== undefined && cost > capUsd
@@ -966,9 +987,11 @@ function Composer({
       ? 'free'
       : cost === undefined
         ? 'estimating…'
-        : overCap
-          ? `about ${dollars(cost, 3)}, over the ${dollars(capUsd)} cap`
-          : `next about ${dollars(cost, 3)}${ofIt}`
+        : unpriced
+          ? 'cost unknown, no cap'
+          : overCap
+            ? `about ${dollars(cost, 3)}, over the ${dollars(capUsd)} cap`
+            : `next about ${dollars(cost, 3)}${ofIt}`
 
   return (
     <div className='shrink-0 px-3 pb-3'>
@@ -993,7 +1016,18 @@ function Composer({
         <ModelPicker
           model={model}
           onPick={(picked) => useAskState.setState({ model: picked })}
-          detail={<span className={cn(overCap && 'text-destructive')}> · {next}</span>}
+          detail={
+            <span
+              className={cn(
+                overCap && 'text-destructive',
+                unpriced && 'text-amber-900 dark:text-amber-200',
+              )}
+              title={unpriced ?? undefined}
+            >
+              {' '}
+              · {next}
+            </span>
+          }
         />
         <div className='flex items-center gap-2'>
           <span className='min-w-0 flex-1 text-[12px] leading-[17px] text-muted-foreground'>

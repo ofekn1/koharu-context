@@ -18,7 +18,7 @@ export const commands = {
 	active_page: EntityId | null,
 	can_undo: boolean,
 	can_redo: boolean,
-} | null>) => __TAURI_INVOKE<StartupState>("subscribe", { onCanvas: mapChannel(onCanvas, (v) => ({...v,revision:v.revision==null?v.revision:v.revision})), onJob, onDownload, onResources: mapChannel(onResources, (v) => ({...v,devices:v.devices.map(i=>({...i,memory_budget:i.memory_budget==null?i.memory_budget:i.memory_budget,memory_used:i.memory_used==null?i.memory_used:i.memory_used,utilization:i.utilization==null?i.utilization:i.utilization}))})), onProject }).then((v) => (({...v,preferences:({...v.preferences,pipeline:({...v.preferences.pipeline,translation:({...v.preferences.pipeline.translation,generation:({...v.preferences.pipeline.translation.generation,temperature:v.preferences.pipeline.translation.generation.temperature==null?v.preferences.pipeline.translation.generation.temperature:v.preferences.pipeline.translation.generation.temperature,top_p:v.preferences.pipeline.translation.generation.top_p==null?v.preferences.pipeline.translation.generation.top_p:v.preferences.pipeline.translation.generation.top_p,min_p:v.preferences.pipeline.translation.generation.min_p==null?v.preferences.pipeline.translation.generation.min_p:v.preferences.pipeline.translation.generation.min_p,repeat_penalty:v.preferences.pipeline.translation.generation.repeat_penalty==null?v.preferences.pipeline.translation.generation.repeat_penalty:v.preferences.pipeline.translation.generation.repeat_penalty,frequency_penalty:v.preferences.pipeline.translation.generation.frequency_penalty==null?v.preferences.pipeline.translation.generation.frequency_penalty:v.preferences.pipeline.translation.generation.frequency_penalty,presence_penalty:v.preferences.pipeline.translation.generation.presence_penalty==null?v.preferences.pipeline.translation.generation.presence_penalty:v.preferences.pipeline.translation.generation.presence_penalty})}),processor:({...v.preferences.pipeline.processor,"koharu-layout-rfdetr-seg-2xl":v.preferences.pipeline.processor["koharu-layout-rfdetr-seg-2xl"]==null?v.preferences.pipeline.processor["koharu-layout-rfdetr-seg-2xl"]:({...v.preferences.pipeline.processor["koharu-layout-rfdetr-seg-2xl"],text_threshold:v.preferences.pipeline.processor["koharu-layout-rfdetr-seg-2xl"].text_threshold==null?v.preferences.pipeline.processor["koharu-layout-rfdetr-seg-2xl"].text_threshold:v.preferences.pipeline.processor["koharu-layout-rfdetr-seg-2xl"].text_threshold,bubble_threshold:v.preferences.pipeline.processor["koharu-layout-rfdetr-seg-2xl"].bubble_threshold==null?v.preferences.pipeline.processor["koharu-layout-rfdetr-seg-2xl"].bubble_threshold:v.preferences.pipeline.processor["koharu-layout-rfdetr-seg-2xl"].bubble_threshold,panel_threshold:v.preferences.pipeline.processor["koharu-layout-rfdetr-seg-2xl"].panel_threshold==null?v.preferences.pipeline.processor["koharu-layout-rfdetr-seg-2xl"].panel_threshold:v.preferences.pipeline.processor["koharu-layout-rfdetr-seg-2xl"].panel_threshold})})})}),jobs:v.jobs.map(i=>i),canvas:({...v.canvas,revision:v.canvas.revision==null?v.canvas.revision:v.canvas.revision})}) as typeof v)),
+} | null>, onSeries: Channel<string>) => __TAURI_INVOKE<StartupState>("subscribe", { onCanvas: mapChannel(onCanvas, (v) => ({...v,revision:v.revision==null?v.revision:v.revision})), onJob, onDownload, onResources: mapChannel(onResources, (v) => ({...v,devices:v.devices.map(i=>({...i,memory_budget:i.memory_budget==null?i.memory_budget:i.memory_budget,memory_used:i.memory_used==null?i.memory_used:i.memory_used,utilization:i.utilization==null?i.utilization:i.utilization}))})), onProject, onSeries }).then((v) => (({...v,preferences:({...v.preferences,pipeline:({...v.preferences.pipeline,translation:({...v.preferences.pipeline.translation,generation:({...v.preferences.pipeline.translation.generation,temperature:v.preferences.pipeline.translation.generation.temperature==null?v.preferences.pipeline.translation.generation.temperature:v.preferences.pipeline.translation.generation.temperature,top_p:v.preferences.pipeline.translation.generation.top_p==null?v.preferences.pipeline.translation.generation.top_p:v.preferences.pipeline.translation.generation.top_p,min_p:v.preferences.pipeline.translation.generation.min_p==null?v.preferences.pipeline.translation.generation.min_p:v.preferences.pipeline.translation.generation.min_p,repeat_penalty:v.preferences.pipeline.translation.generation.repeat_penalty==null?v.preferences.pipeline.translation.generation.repeat_penalty:v.preferences.pipeline.translation.generation.repeat_penalty,frequency_penalty:v.preferences.pipeline.translation.generation.frequency_penalty==null?v.preferences.pipeline.translation.generation.frequency_penalty:v.preferences.pipeline.translation.generation.frequency_penalty,presence_penalty:v.preferences.pipeline.translation.generation.presence_penalty==null?v.preferences.pipeline.translation.generation.presence_penalty:v.preferences.pipeline.translation.generation.presence_penalty})}),processor:({...v.preferences.pipeline.processor,"koharu-layout-rfdetr-seg-2xl":v.preferences.pipeline.processor["koharu-layout-rfdetr-seg-2xl"]==null?v.preferences.pipeline.processor["koharu-layout-rfdetr-seg-2xl"]:({...v.preferences.pipeline.processor["koharu-layout-rfdetr-seg-2xl"],text_threshold:v.preferences.pipeline.processor["koharu-layout-rfdetr-seg-2xl"].text_threshold==null?v.preferences.pipeline.processor["koharu-layout-rfdetr-seg-2xl"].text_threshold:v.preferences.pipeline.processor["koharu-layout-rfdetr-seg-2xl"].text_threshold,bubble_threshold:v.preferences.pipeline.processor["koharu-layout-rfdetr-seg-2xl"].bubble_threshold==null?v.preferences.pipeline.processor["koharu-layout-rfdetr-seg-2xl"].bubble_threshold:v.preferences.pipeline.processor["koharu-layout-rfdetr-seg-2xl"].bubble_threshold,panel_threshold:v.preferences.pipeline.processor["koharu-layout-rfdetr-seg-2xl"].panel_threshold==null?v.preferences.pipeline.processor["koharu-layout-rfdetr-seg-2xl"].panel_threshold:v.preferences.pipeline.processor["koharu-layout-rfdetr-seg-2xl"].panel_threshold,sound_effect_threshold:v.preferences.pipeline.processor["koharu-layout-rfdetr-seg-2xl"].sound_effect_threshold==null?v.preferences.pipeline.processor["koharu-layout-rfdetr-seg-2xl"].sound_effect_threshold:v.preferences.pipeline.processor["koharu-layout-rfdetr-seg-2xl"].sound_effect_threshold})})})}),jobs:v.jobs.map(i=>i),canvas:({...v.canvas,revision:v.canvas.revision==null?v.canvas.revision:v.canvas.revision})}) as typeof v)),
 	getProject: () => __TAURI_INVOKE<{
 	name: string,
 	revision: Revision,
@@ -69,8 +69,8 @@ export const commands = {
 	getThumbnail: (page: EntityId) => __TAURI_INVOKE<ThumbnailBytes>("get_thumbnail", { page }),
 	getFonts: () => __TAURI_INVOKE<FontFamily[]>("get_fonts"),
 	getFontPreview: (familyName: string) => __TAURI_INVOKE<FontPreviewBytes>("get_font_preview", { familyName }),
-	savePreferences: (pipeline: PipelineConfig, providers: ProviderPreferences, typesetting: TypesettingConfig) => __TAURI_INVOKE<Preferences>("save_preferences", { pipeline: ({...pipeline,translation:({...pipeline.translation,generation:({...pipeline.translation.generation,temperature:pipeline.translation.generation.temperature==null?pipeline.translation.generation.temperature:pipeline.translation.generation.temperature,top_p:pipeline.translation.generation.top_p==null?pipeline.translation.generation.top_p:pipeline.translation.generation.top_p,min_p:pipeline.translation.generation.min_p==null?pipeline.translation.generation.min_p:pipeline.translation.generation.min_p,repeat_penalty:pipeline.translation.generation.repeat_penalty==null?pipeline.translation.generation.repeat_penalty:pipeline.translation.generation.repeat_penalty,frequency_penalty:pipeline.translation.generation.frequency_penalty==null?pipeline.translation.generation.frequency_penalty:pipeline.translation.generation.frequency_penalty,presence_penalty:pipeline.translation.generation.presence_penalty==null?pipeline.translation.generation.presence_penalty:pipeline.translation.generation.presence_penalty})}),processor:({...pipeline.processor,"koharu-layout-rfdetr-seg-2xl":pipeline.processor["koharu-layout-rfdetr-seg-2xl"]==null?pipeline.processor["koharu-layout-rfdetr-seg-2xl"]:({...pipeline.processor["koharu-layout-rfdetr-seg-2xl"],text_threshold:pipeline.processor["koharu-layout-rfdetr-seg-2xl"].text_threshold==null?pipeline.processor["koharu-layout-rfdetr-seg-2xl"].text_threshold:pipeline.processor["koharu-layout-rfdetr-seg-2xl"].text_threshold,bubble_threshold:pipeline.processor["koharu-layout-rfdetr-seg-2xl"].bubble_threshold==null?pipeline.processor["koharu-layout-rfdetr-seg-2xl"].bubble_threshold:pipeline.processor["koharu-layout-rfdetr-seg-2xl"].bubble_threshold,panel_threshold:pipeline.processor["koharu-layout-rfdetr-seg-2xl"].panel_threshold==null?pipeline.processor["koharu-layout-rfdetr-seg-2xl"].panel_threshold:pipeline.processor["koharu-layout-rfdetr-seg-2xl"].panel_threshold})})}), providers, typesetting }).then((v) => (({...v,pipeline:({...v.pipeline,translation:({...v.pipeline.translation,generation:({...v.pipeline.translation.generation,temperature:v.pipeline.translation.generation.temperature==null?v.pipeline.translation.generation.temperature:v.pipeline.translation.generation.temperature,top_p:v.pipeline.translation.generation.top_p==null?v.pipeline.translation.generation.top_p:v.pipeline.translation.generation.top_p,min_p:v.pipeline.translation.generation.min_p==null?v.pipeline.translation.generation.min_p:v.pipeline.translation.generation.min_p,repeat_penalty:v.pipeline.translation.generation.repeat_penalty==null?v.pipeline.translation.generation.repeat_penalty:v.pipeline.translation.generation.repeat_penalty,frequency_penalty:v.pipeline.translation.generation.frequency_penalty==null?v.pipeline.translation.generation.frequency_penalty:v.pipeline.translation.generation.frequency_penalty,presence_penalty:v.pipeline.translation.generation.presence_penalty==null?v.pipeline.translation.generation.presence_penalty:v.pipeline.translation.generation.presence_penalty})}),processor:({...v.pipeline.processor,"koharu-layout-rfdetr-seg-2xl":v.pipeline.processor["koharu-layout-rfdetr-seg-2xl"]==null?v.pipeline.processor["koharu-layout-rfdetr-seg-2xl"]:({...v.pipeline.processor["koharu-layout-rfdetr-seg-2xl"],text_threshold:v.pipeline.processor["koharu-layout-rfdetr-seg-2xl"].text_threshold==null?v.pipeline.processor["koharu-layout-rfdetr-seg-2xl"].text_threshold:v.pipeline.processor["koharu-layout-rfdetr-seg-2xl"].text_threshold,bubble_threshold:v.pipeline.processor["koharu-layout-rfdetr-seg-2xl"].bubble_threshold==null?v.pipeline.processor["koharu-layout-rfdetr-seg-2xl"].bubble_threshold:v.pipeline.processor["koharu-layout-rfdetr-seg-2xl"].bubble_threshold,panel_threshold:v.pipeline.processor["koharu-layout-rfdetr-seg-2xl"].panel_threshold==null?v.pipeline.processor["koharu-layout-rfdetr-seg-2xl"].panel_threshold:v.pipeline.processor["koharu-layout-rfdetr-seg-2xl"].panel_threshold})})})}) as typeof v)),
-	getPreferences: () => __TAURI_INVOKE<Preferences>("get_preferences").then((v) => (({...v,pipeline:({...v.pipeline,translation:({...v.pipeline.translation,generation:({...v.pipeline.translation.generation,temperature:v.pipeline.translation.generation.temperature==null?v.pipeline.translation.generation.temperature:v.pipeline.translation.generation.temperature,top_p:v.pipeline.translation.generation.top_p==null?v.pipeline.translation.generation.top_p:v.pipeline.translation.generation.top_p,min_p:v.pipeline.translation.generation.min_p==null?v.pipeline.translation.generation.min_p:v.pipeline.translation.generation.min_p,repeat_penalty:v.pipeline.translation.generation.repeat_penalty==null?v.pipeline.translation.generation.repeat_penalty:v.pipeline.translation.generation.repeat_penalty,frequency_penalty:v.pipeline.translation.generation.frequency_penalty==null?v.pipeline.translation.generation.frequency_penalty:v.pipeline.translation.generation.frequency_penalty,presence_penalty:v.pipeline.translation.generation.presence_penalty==null?v.pipeline.translation.generation.presence_penalty:v.pipeline.translation.generation.presence_penalty})}),processor:({...v.pipeline.processor,"koharu-layout-rfdetr-seg-2xl":v.pipeline.processor["koharu-layout-rfdetr-seg-2xl"]==null?v.pipeline.processor["koharu-layout-rfdetr-seg-2xl"]:({...v.pipeline.processor["koharu-layout-rfdetr-seg-2xl"],text_threshold:v.pipeline.processor["koharu-layout-rfdetr-seg-2xl"].text_threshold==null?v.pipeline.processor["koharu-layout-rfdetr-seg-2xl"].text_threshold:v.pipeline.processor["koharu-layout-rfdetr-seg-2xl"].text_threshold,bubble_threshold:v.pipeline.processor["koharu-layout-rfdetr-seg-2xl"].bubble_threshold==null?v.pipeline.processor["koharu-layout-rfdetr-seg-2xl"].bubble_threshold:v.pipeline.processor["koharu-layout-rfdetr-seg-2xl"].bubble_threshold,panel_threshold:v.pipeline.processor["koharu-layout-rfdetr-seg-2xl"].panel_threshold==null?v.pipeline.processor["koharu-layout-rfdetr-seg-2xl"].panel_threshold:v.pipeline.processor["koharu-layout-rfdetr-seg-2xl"].panel_threshold})})})}) as typeof v)),
+	savePreferences: (pipeline: PipelineConfig, providers: ProviderPreferences, typesetting: TypesettingConfig) => __TAURI_INVOKE<Preferences>("save_preferences", { pipeline: ({...pipeline,translation:({...pipeline.translation,generation:({...pipeline.translation.generation,temperature:pipeline.translation.generation.temperature==null?pipeline.translation.generation.temperature:pipeline.translation.generation.temperature,top_p:pipeline.translation.generation.top_p==null?pipeline.translation.generation.top_p:pipeline.translation.generation.top_p,min_p:pipeline.translation.generation.min_p==null?pipeline.translation.generation.min_p:pipeline.translation.generation.min_p,repeat_penalty:pipeline.translation.generation.repeat_penalty==null?pipeline.translation.generation.repeat_penalty:pipeline.translation.generation.repeat_penalty,frequency_penalty:pipeline.translation.generation.frequency_penalty==null?pipeline.translation.generation.frequency_penalty:pipeline.translation.generation.frequency_penalty,presence_penalty:pipeline.translation.generation.presence_penalty==null?pipeline.translation.generation.presence_penalty:pipeline.translation.generation.presence_penalty})}),processor:({...pipeline.processor,"koharu-layout-rfdetr-seg-2xl":pipeline.processor["koharu-layout-rfdetr-seg-2xl"]==null?pipeline.processor["koharu-layout-rfdetr-seg-2xl"]:({...pipeline.processor["koharu-layout-rfdetr-seg-2xl"],text_threshold:pipeline.processor["koharu-layout-rfdetr-seg-2xl"].text_threshold==null?pipeline.processor["koharu-layout-rfdetr-seg-2xl"].text_threshold:pipeline.processor["koharu-layout-rfdetr-seg-2xl"].text_threshold,bubble_threshold:pipeline.processor["koharu-layout-rfdetr-seg-2xl"].bubble_threshold==null?pipeline.processor["koharu-layout-rfdetr-seg-2xl"].bubble_threshold:pipeline.processor["koharu-layout-rfdetr-seg-2xl"].bubble_threshold,panel_threshold:pipeline.processor["koharu-layout-rfdetr-seg-2xl"].panel_threshold==null?pipeline.processor["koharu-layout-rfdetr-seg-2xl"].panel_threshold:pipeline.processor["koharu-layout-rfdetr-seg-2xl"].panel_threshold,sound_effect_threshold:pipeline.processor["koharu-layout-rfdetr-seg-2xl"].sound_effect_threshold==null?pipeline.processor["koharu-layout-rfdetr-seg-2xl"].sound_effect_threshold:pipeline.processor["koharu-layout-rfdetr-seg-2xl"].sound_effect_threshold})})}), providers, typesetting }).then((v) => (({...v,pipeline:({...v.pipeline,translation:({...v.pipeline.translation,generation:({...v.pipeline.translation.generation,temperature:v.pipeline.translation.generation.temperature==null?v.pipeline.translation.generation.temperature:v.pipeline.translation.generation.temperature,top_p:v.pipeline.translation.generation.top_p==null?v.pipeline.translation.generation.top_p:v.pipeline.translation.generation.top_p,min_p:v.pipeline.translation.generation.min_p==null?v.pipeline.translation.generation.min_p:v.pipeline.translation.generation.min_p,repeat_penalty:v.pipeline.translation.generation.repeat_penalty==null?v.pipeline.translation.generation.repeat_penalty:v.pipeline.translation.generation.repeat_penalty,frequency_penalty:v.pipeline.translation.generation.frequency_penalty==null?v.pipeline.translation.generation.frequency_penalty:v.pipeline.translation.generation.frequency_penalty,presence_penalty:v.pipeline.translation.generation.presence_penalty==null?v.pipeline.translation.generation.presence_penalty:v.pipeline.translation.generation.presence_penalty})}),processor:({...v.pipeline.processor,"koharu-layout-rfdetr-seg-2xl":v.pipeline.processor["koharu-layout-rfdetr-seg-2xl"]==null?v.pipeline.processor["koharu-layout-rfdetr-seg-2xl"]:({...v.pipeline.processor["koharu-layout-rfdetr-seg-2xl"],text_threshold:v.pipeline.processor["koharu-layout-rfdetr-seg-2xl"].text_threshold==null?v.pipeline.processor["koharu-layout-rfdetr-seg-2xl"].text_threshold:v.pipeline.processor["koharu-layout-rfdetr-seg-2xl"].text_threshold,bubble_threshold:v.pipeline.processor["koharu-layout-rfdetr-seg-2xl"].bubble_threshold==null?v.pipeline.processor["koharu-layout-rfdetr-seg-2xl"].bubble_threshold:v.pipeline.processor["koharu-layout-rfdetr-seg-2xl"].bubble_threshold,panel_threshold:v.pipeline.processor["koharu-layout-rfdetr-seg-2xl"].panel_threshold==null?v.pipeline.processor["koharu-layout-rfdetr-seg-2xl"].panel_threshold:v.pipeline.processor["koharu-layout-rfdetr-seg-2xl"].panel_threshold,sound_effect_threshold:v.pipeline.processor["koharu-layout-rfdetr-seg-2xl"].sound_effect_threshold==null?v.pipeline.processor["koharu-layout-rfdetr-seg-2xl"].sound_effect_threshold:v.pipeline.processor["koharu-layout-rfdetr-seg-2xl"].sound_effect_threshold})})})}) as typeof v)),
+	getPreferences: () => __TAURI_INVOKE<Preferences>("get_preferences").then((v) => (({...v,pipeline:({...v.pipeline,translation:({...v.pipeline.translation,generation:({...v.pipeline.translation.generation,temperature:v.pipeline.translation.generation.temperature==null?v.pipeline.translation.generation.temperature:v.pipeline.translation.generation.temperature,top_p:v.pipeline.translation.generation.top_p==null?v.pipeline.translation.generation.top_p:v.pipeline.translation.generation.top_p,min_p:v.pipeline.translation.generation.min_p==null?v.pipeline.translation.generation.min_p:v.pipeline.translation.generation.min_p,repeat_penalty:v.pipeline.translation.generation.repeat_penalty==null?v.pipeline.translation.generation.repeat_penalty:v.pipeline.translation.generation.repeat_penalty,frequency_penalty:v.pipeline.translation.generation.frequency_penalty==null?v.pipeline.translation.generation.frequency_penalty:v.pipeline.translation.generation.frequency_penalty,presence_penalty:v.pipeline.translation.generation.presence_penalty==null?v.pipeline.translation.generation.presence_penalty:v.pipeline.translation.generation.presence_penalty})}),processor:({...v.pipeline.processor,"koharu-layout-rfdetr-seg-2xl":v.pipeline.processor["koharu-layout-rfdetr-seg-2xl"]==null?v.pipeline.processor["koharu-layout-rfdetr-seg-2xl"]:({...v.pipeline.processor["koharu-layout-rfdetr-seg-2xl"],text_threshold:v.pipeline.processor["koharu-layout-rfdetr-seg-2xl"].text_threshold==null?v.pipeline.processor["koharu-layout-rfdetr-seg-2xl"].text_threshold:v.pipeline.processor["koharu-layout-rfdetr-seg-2xl"].text_threshold,bubble_threshold:v.pipeline.processor["koharu-layout-rfdetr-seg-2xl"].bubble_threshold==null?v.pipeline.processor["koharu-layout-rfdetr-seg-2xl"].bubble_threshold:v.pipeline.processor["koharu-layout-rfdetr-seg-2xl"].bubble_threshold,panel_threshold:v.pipeline.processor["koharu-layout-rfdetr-seg-2xl"].panel_threshold==null?v.pipeline.processor["koharu-layout-rfdetr-seg-2xl"].panel_threshold:v.pipeline.processor["koharu-layout-rfdetr-seg-2xl"].panel_threshold,sound_effect_threshold:v.pipeline.processor["koharu-layout-rfdetr-seg-2xl"].sound_effect_threshold==null?v.pipeline.processor["koharu-layout-rfdetr-seg-2xl"].sound_effect_threshold:v.pipeline.processor["koharu-layout-rfdetr-seg-2xl"].sound_effect_threshold})})})}) as typeof v)),
 	getTranslationModels: () => __TAURI_INVOKE<Model[]>("get_translation_models"),
 	getCanvasManifest: (generation: CanvasGeneration) => __TAURI_INVOKE<CanvasBytes>("get_canvas_manifest", { generation }),
 	getCanvasResource: (generation: CanvasGeneration, resource: string) => __TAURI_INVOKE<CanvasBytes>("get_canvas_resource", { generation, resource }),
@@ -108,8 +108,14 @@ export const commands = {
 } | null>("pick_series_file").then((v) => (v==null?v:v as typeof v)),
 	/**  Makes a series folder. `copy_from` is a `series.json` whose characters and terms it starts with. */
 	createSeries: (title: string, id: string, copyFrom: string | null) => __TAURI_INVOKE<string>("create_series", { title, id, copyFrom }),
-	saveSeriesDetails: (id: string, title: string, summary: string | null, synopsis: string | null, notes: string | null, style: string | null) => __TAURI_INVOKE<null>("save_series_details", { id, title, summary, synopsis, notes, style }),
-	/**  Turns on or off sending the series' summary, notes and style rules with every Send. */
+	/**  Saves the series' title, the header's Title dialog's. Its notes stay as saved. */
+	saveSeriesTitle: (id: string, title: string) => __TAURI_INVOKE<null>("save_series_title", { id, title }),
+	/**
+	 *  Saves Series notes' fields: the summary, personal notes (`synopsis`), translation notes
+	 *  (`notes`) and style rules. The title stays as saved.
+	 */
+	saveSeriesNotes: (id: string, summary: string | null, synopsis: string | null, notes: string | null, style: string | null) => __TAURI_INVOKE<null>("save_series_notes", { id, summary, synopsis, notes, style }),
+	/**  Turns on or off sending the series' summary, translation notes and style rules with every Send. */
 	setSeriesTextSent: (id: string, on: boolean) => __TAURI_INVOKE<null>("set_series_text_sent", { id, on }),
 	/**
 	 *  Saves the series' fonts per tag. No chapter changes: each keeps its own copy until the fonts are
@@ -238,8 +244,13 @@ export const commands = {
 	series: string,
 	chapter: string,
 	blocks: number,
-	/**  Blocks Send translates: the rest are `not_text` or have Translate off. */
+	/**  Blocks Send translates: the rest are `not_text`, have Translate off or have no Japanese. */
 	sent: number,
+	/**
+	 *  Text layers Send would translate but leaves out, having no Japanese and holding no text the
+	 *  user, an agent or a run wrote: their pages need OCR.
+	 */
+	no_japanese: NeedsOcr[],
 	reviewed: number,
 	/**
 	 *  Lines Send translates that carry a who's who tag: a speaker, who it's spoken to or who it
@@ -248,7 +259,7 @@ export const commands = {
 	whos_who: number,
 	/**  The series' characters and terms, in its order. */
 	glossary: GlossaryEntry[],
-	/**  Send sends the series' summary, notes and style rules: the series' switch. */
+	/**  Send sends the series' summary, translation notes and style rules: the series' switch. */
 	series_text: boolean,
 	/**
 	 *  Words in the chapter's Japanese that look like names or terms but aren't in the glossary
@@ -289,7 +300,7 @@ export const commands = {
 	 *  preselected models then every other model OpenRouter's public list has, by name; then the
 	 *  models found on this PC and on the user's keys. Free, as the picker's list is.
 	 */
-	listModelSwitches: () => __TAURI_INVOKE<ModelSwitch[]>("list_model_switches"),
+	listModelSwitches: () => __TAURI_INVOKE<ModelSwitches>("list_model_switches"),
 	/**  Shows or hides a model in the picker, and saves the choice. */
 	setSendModelShown: (model: SendModel, shown: boolean) => __TAURI_INVOKE<null>("set_send_model_shown", { model, shown }),
 	/**  The model the picker starts on in Send and Ask, while it shows it; None starts on Send's own. */
@@ -593,7 +604,7 @@ export type Ask = {
 /**  What the next question should cost, and how much of it is the pages' images. */
 export type AskEstimate = {
 	estimate: Estimate,
-	/**  None when no page goes. */
+	/**  None when no page goes, and for an unpriced model. */
 	pages_usd: number | null,
 };
 
@@ -854,8 +865,13 @@ export type ChapterSend = {
 	series: string,
 	chapter: string,
 	blocks: number,
-	/**  Blocks Send translates: the rest are `not_text` or have Translate off. */
+	/**  Blocks Send translates: the rest are `not_text`, have Translate off or have no Japanese. */
 	sent: number,
+	/**
+	 *  Text layers Send would translate but leaves out, having no Japanese and holding no text the
+	 *  user, an agent or a run wrote: their pages need OCR.
+	 */
+	no_japanese: NeedsOcr[],
 	reviewed: number,
 	/**
 	 *  Lines Send translates that carry a who's who tag: a speaker, who it's spoken to or who it
@@ -864,7 +880,7 @@ export type ChapterSend = {
 	whos_who: number,
 	/**  The series' characters and terms, in its order. */
 	glossary: GlossaryEntry[],
-	/**  Send sends the series' summary, notes and style rules: the series' switch. */
+	/**  Send sends the series' summary, translation notes and style rules: the series' switch. */
 	series_text: boolean,
 	/**
 	 *  Words in the chapter's Japanese that look like names or terms but aren't in the glossary
@@ -1098,6 +1114,8 @@ export type Estimate = {
 	models: string[],
 	/**  How `input_tokens` was scaled from the series' past runs on the model; None when it has none. */
 	correction: InputCorrection | null,
+	/**  Why `cost_usd` isn't known and the cap can't hold the run ([`ModelInfo::unpriced`]). */
+	unpriced: string | null,
 };
 
 export type Event = { type: "started"; run: RunId } | { type: "text_delta"; run: RunId; delta: string } | { type: "reasoning_delta"; run: RunId; delta: string } | { type: "tool_started"; run: RunId; call_id: string; name: string } | { type: "tool_finished"; run: RunId; call_id: string; name: string; changed: boolean; output: string } | { type: "completed"; run: RunId; message: string } | { type: "failed"; run: RunId; message: string } | { type: "cancelled"; run: RunId };
@@ -1290,6 +1308,13 @@ export type KoharuLayoutRFDetrSeg2XLConfig = {
 	text_threshold?: number | null,
 	bubble_threshold?: number | null,
 	panel_threshold?: number | null,
+	/**
+	 *  Fork: whether each sound effect gets a block, tagged *sfx*, and is erased in cleanup, as
+	 *  upstream's Onomatopoeia setting (6403f34). Off, Detect keeps none.
+	 */
+	sound_effects?: boolean,
+	/**  Fork: the lowest confidence a sound effect keeps, or [`SOUND_EFFECT_THRESHOLD`]. */
+	sound_effect_threshold?: number | null,
 };
 
 export type LanguageChoice = {
@@ -1419,6 +1444,25 @@ export type ModelSelection = {
 export type ModelSwitch = {
 	choice: SendChoice,
 	shown: boolean,
+};
+
+/**
+ *  *Choose models*' list: every model the picker could show, and the sources whose list didn't
+ *  load, so a failed list isn't taken for a missing key.
+ */
+export type ModelSwitches = {
+	switches: ModelSwitch[],
+	failed: SourceFailure[],
+};
+
+/**
+ *  A line whose page needs OCR (`ChapterBlock::needs_ocr`): its text layer and its page, so the
+ *  window can name the page without the chapter's tags.
+ */
+export type NeedsOcr = {
+	layer: EntityId,
+	/**  The page's place in the project, from 1. */
+	page: number,
 };
 
 export type OcrModel = { model: "paddleocr-vl-1.6" } | { model: "manga-ocr" } | { model: "baberu-ocr" } | { model: "hayai-ocr" } | 
@@ -1700,12 +1744,14 @@ export type Series = {
 	series: string,
 	title: string | null,
 	summary: string | null,
+	/**  The window's *Personal notes*: the user's own, never sent. */
 	synopsis: string | null,
+	/**  The window's *Translation notes*, which Send gets with the summary. */
 	notes: string | null,
 	/**  How the series' English is written: honorifics, swearing, spelling, ellipses, SFX. */
 	style?: string | null,
 	/**
-	 *  Send sends the summary, the notes and the style rules. Off until the user turns it on for
+	 *  Send sends the summary, the translation notes and the style rules. Off until the user turns it on for
 	 *  the series, once they're ready for every line to follow.
 	 */
 	send_series_text?: boolean,
@@ -1776,7 +1822,7 @@ export type SeriesSummary = {
 export type Setup = {
 	/**  In reading order. */
 	lines: AskLine[],
-	/**  The series' summary, notes and style rules go out. */
+	/**  The series' summary, translation notes and style rules go out. */
 	series_text: boolean,
 	/**
 	 *  The Rewrite lines' pages go out as images, with the first message, to a model that reads
@@ -1865,6 +1911,12 @@ export type SitePages = {
  *  on the key one of upstream's providers keeps ([`crate::llm::Hosted`]).
  */
 export type Source = "open_router" | "lm_studio" | "ollama" | "gemini" | "open_ai" | "claude" | "grok" | "deep_seek" | "mini_max";
+
+/**  A source whose model list didn't load, and why. */
+export type SourceFailure = {
+	source: Source,
+	error: string,
+};
 
 export type SourceText = {
 	text: string,
@@ -2118,6 +2170,12 @@ export type WritePlan = {
 	 *  added or tagged since. They keep what they hold.
 	 */
 	no_translation: EntityId[],
+	/**
+	 *  Text layers that need OCR (`ChapterBlock::needs_ocr`), but not_text ones: nothing is written
+	 *  to them, whatever the run holds, until OCR reads their page. One with no Japanese that holds
+	 *  text the user, an agent or a run wrote is counted unchanged.
+	 */
+	no_japanese: NeedsOcr[],
 };
 
 export type WritingMode = "Horizontal" | "Vertical";

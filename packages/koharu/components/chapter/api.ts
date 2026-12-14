@@ -14,7 +14,7 @@ import {
   refresh,
   useProject,
 } from '@/lib/queries'
-import { useKoharuStore } from '@/lib/store'
+import { shortcutKey, useKoharuStore } from '@/lib/store'
 import { showCanvasPage } from '@koharu/bridge/canvas'
 import {
   commands,
@@ -362,7 +362,7 @@ export function useArrowSteps(enabled: boolean): void {
     // F and Shift+F: the next and previous flagged line, by the Flagged filter's kind, from any
     // filter (the user's call). Left to a tool that's been given F as its key.
     const onFlag = (event: KeyboardEvent) => {
-      if (event.key.toLowerCase() !== 'f' || event.altKey || event.ctrlKey || event.metaKey) return
+      if (shortcutKey(event) !== 'f' || event.altKey || event.ctrlKey || event.metaKey) return
       if (event.defaultPrevented || event.repeat) return
       if (Object.values(useKoharuStore.getState().shortcuts).includes('f')) return
       const focused = document.activeElement

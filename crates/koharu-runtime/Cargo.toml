@@ -20,7 +20,9 @@ dunce = { workspace = true }
 futures = { workspace = true }
 fs4 = { workspace = true }
 hf-hub = { workspace = true }
+keepawake = { workspace = true }
 koharu-config = { workspace = true }
+parking_lot = { workspace = true }
 petgraph = { workspace = true }
 reqwest = { workspace = true }
 reqwest-middleware = { workspace = true }

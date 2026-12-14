@@ -35,16 +35,13 @@ pub(super) async fn models(client: &Client) -> Result<Vec<Model>> {
     Ok(response
         .data
         .into_iter()
-        .map(|model| {
-            let reasoning = model.capabilities.thinking.types.adaptive.supported;
-            Model {
-                provider: Provider::Claude,
-                model: Some(model.id),
-                name: model.display_name,
-                quantizations: Vec::new(),
-                vision: model.capabilities.image_input.supported,
-                reasoning,
-            }
+        .map(|model| Model {
+            provider: Provider::Claude,
+            vision: model.vision(),
+            reasoning: model.adaptive_thinking(),
+            name: model.display_name.unwrap_or_else(|| model.id.clone()),
+            model: Some(model.id),
+            quantizations: Vec::new(),
         })
         .collect())
 }
@@ -176,34 +173,56 @@ struct Content {
 
 #[derive(Deserialize)]
 struct ModelsResponse {
+    #[serde(deserialize_with = "super::readable_entries")]
     data: Vec<ListedModel>,
 }
 
+// Fork: only the ID is required. A model without a display name goes by its ID, and a capability
+// the list leaves out reads as not supported (see `super::readable_entries`).
 #[derive(Deserialize)]
 struct ListedModel {
     id: String,
-    display_name: String,
-    capabilities: ModelCapabilities,
+    display_name: Option<String>,
+    capabilities: Option<ModelCapabilities>,
+}
+
+impl ListedModel {
+    fn vision(&self) -> bool {
+        self.capabilities
+            .as_ref()
+            .and_then(|capabilities| capabilities.image_input.as_ref())
+            .is_some_and(|support| support.supported)
+    }
+
+    fn adaptive_thinking(&self) -> bool {
+        self.capabilities
+            .as_ref()
+            .and_then(|capabilities| capabilities.thinking.as_ref())
+            .and_then(|thinking| thinking.types.as_ref())
+            .and_then(|types| types.adaptive.as_ref())
+            .is_some_and(|support| support.supported)
+    }
 }
 
 #[derive(Deserialize)]
 struct ModelCapabilities {
-    image_input: CapabilitySupport,
-    thinking: ThinkingCapability,
+    image_input: Option<CapabilitySupport>,
+    thinking: Option<ThinkingCapability>,
 }
 
 #[derive(Deserialize)]
 struct ThinkingCapability {
-    types: ThinkingTypes,
+    types: Option<ThinkingTypes>,
 }
 
 #[derive(Deserialize)]
 struct ThinkingTypes {
-    adaptive: CapabilitySupport,
+    adaptive: Option<CapabilitySupport>,
 }
 
 #[derive(Deserialize)]
 struct CapabilitySupport {
+    #[serde(default)]
     supported: bool,
 }
 
@@ -265,13 +284,36 @@ mod tests {
             }]
         }))
         .unwrap();
-        assert!(
-            response.data[0]
-                .capabilities
-                .thinking
-                .types
-                .adaptive
-                .supported
+        assert!(response.data[0].adaptive_thinking());
+    }
+
+    #[test]
+    fn reads_model_list_with_entries_missing_optional_fields() {
+        let response: ModelsResponse = serde_json::from_value(serde_json::json!({
+            "data": [
+                { "id": "claude-sonnet-5-5" },
+                { "id": "claude-haiku-5-5", "capabilities": { "thinking": {} } },
+                { "display_name": "No ID" },
+                {
+                    "id": "claude-opus-5-5",
+                    "display_name": "Claude Opus 5.5",
+                    "capabilities": { "image_input": { "supported": true } }
+                }
+            ]
+        }))
+        .unwrap();
+        let ids = response
+            .data
+            .iter()
+            .map(|model| model.id.as_str())
+            .collect::<Vec<_>>();
+        assert_eq!(
+            ids,
+            ["claude-sonnet-5-5", "claude-haiku-5-5", "claude-opus-5-5"]
         );
+        assert!(response.data[0].display_name.is_none());
+        assert!(!response.data[0].vision() && !response.data[0].adaptive_thinking());
+        assert!(!response.data[1].adaptive_thinking());
+        assert!(response.data[2].vision());
     }
 }

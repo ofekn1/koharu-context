@@ -14,20 +14,17 @@ import {
   useDefaultLayout,
 } from '@koharu/ui/components/resizable'
 
-/** The panel widths a user drags to, kept while the window is open. Reading unmounts the panels,
- * so without them Edit would bring back the default widths. Upstream keeps them in localStorage
- * across restarts; the fork's editor never remembered them, and still doesn't after a restart. */
-const layouts = new Map<string, string>()
-const layoutStorage = {
-  getItem: (key: string) => layouts.get(key) ?? null,
-  setItem: (key: string, value: string) => void layouts.set(key, value),
-}
-
 /** The editor, or, while reading, the reader alone without the page rail and the panels
  * (upstream koharu-rs/koharu@1cc47386). */
 export function Editor() {
   const reading = useKoharuStore((state) => state.reading)
-  const layout = useDefaultLayout({ id: 'editor', storage: layoutStorage })
+  // The widths a user drags the page rail and the right sidebar to are kept in the window's
+  // localStorage, so they come back after Read mode and after a restart, as upstream's do.
+  const layout = useDefaultLayout({
+    id: 'editor',
+    storage: typeof window === 'undefined' ? undefined : window.localStorage,
+    onlySaveAfterUserInteractions: true,
+  })
   return (
     <ColorSamplingProvider>
       <div className='min-h-0 flex-1 bg-transparent'>
@@ -67,8 +64,10 @@ export function Editor() {
             <ResizablePanel
               id='inspector'
               defaultSize='24%'
-              minSize='20%'
-              maxSize='27%'
+              // In pixels, so a window scaled to 150% still gives the tabs room; 320px stays under
+              // maxSize (36%) down to the 900px window minimum.
+              minSize='320px'
+              maxSize='36%'
               collapsible
               collapsedSize='4%'
               className='min-h-0 overflow-hidden border-l border-border/40 bg-[var(--surface-panel)]'

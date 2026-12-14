@@ -39,11 +39,12 @@ import { CastEditor } from './CastEditor'
 import { ChapterList } from './ChapterList'
 import { Cover } from './Cover'
 import { DeleteDialog, type DeleteTarget } from './DeleteDialog'
-import { DetailsDialog } from './DetailsDialog'
 import { FontsEditor } from './FontsEditor'
 import { megabytes, plural } from './format'
-import { NotesEditor } from './NotesEditor'
+import { NotesEditor, summaryField } from './NotesEditor'
 import { RenameDialog } from './RenameDialog'
+import { TitleDialog } from './TitleDialog'
+import { UnsavedDot } from './UnsavedClose'
 
 /** The selected series: its cover and summary, its chapters, Characters & Terms, and the notes. */
 export function SeriesView({ id }: { id: string }) {
@@ -81,6 +82,12 @@ export function SeriesView({ id }: { id: string }) {
   const { series, chapters } = overview
   const title = series.title ?? series.series
   const cast = (series.characters?.length ?? 0) + (series.terms?.length ?? 0)
+
+  // The summary is edited in Series notes only, so the header's *Write one* opens that tab at it.
+  const writeSummary = () => {
+    showTab('notes')
+    requestAnimationFrame(() => document.getElementById(summaryField(series.series))?.focus())
+  }
 
   const changeCover = async () => {
     setCoverBusy(true)
@@ -202,8 +209,8 @@ export function SeriesView({ id }: { id: string }) {
               {plural(chapters.length, 'chapter')} · {overview.folder}
             </p>
             {series.summary ? (
-              // Five lines fit beside the cover under a one-line title; the rest is in Title and
-              // summary, and in the tooltip.
+              // Five lines fit beside the cover under a one-line title; the rest is in Series notes,
+              // and in the tooltip.
               <p
                 className='mt-3 line-clamp-5 text-[12px] leading-[1.65] whitespace-pre-line'
                 title={series.summary}
@@ -216,7 +223,7 @@ export function SeriesView({ id }: { id: string }) {
                 <button
                   type='button'
                   className='text-primary underline-offset-4 hover:underline'
-                  onClick={() => setEditing(true)}
+                  onClick={writeSummary}
                 >
                   Write one
                 </button>
@@ -243,7 +250,7 @@ export function SeriesView({ id }: { id: string }) {
                 onClick={() => setEditing(true)}
               >
                 <Pencil />
-                Title and summary
+                Title
               </Button>
             </div>
           </div>
@@ -260,9 +267,11 @@ export function SeriesView({ id }: { id: string }) {
             <TabsTrigger value='cast' className='flex-none px-3 text-[12px]'>
               Characters &amp; Terms{' '}
               <span className='text-muted-foreground tabular-nums'>{cast}</span>
+              <UnsavedDot draft={`cast:${series.series}`} />
             </TabsTrigger>
             <TabsTrigger value='notes' className='flex-none px-3 text-[12px]'>
               Series notes
+              <UnsavedDot draft={`notes:${series.series}`} />
             </TabsTrigger>
             <TabsTrigger value='fonts' className='flex-none px-3 text-[12px]'>
               Fonts
@@ -293,7 +302,7 @@ export function SeriesView({ id }: { id: string }) {
 
       <AddChapterDialog series={series} open={adding} onOpenChange={setAdding} />
       <AddChaptersDialog series={series} open={addingSeveral} onOpenChange={setAddingSeveral} />
-      <DetailsDialog series={series} open={editing} onOpenChange={setEditing} />
+      <TitleDialog series={series} open={editing} onOpenChange={setEditing} />
       {galleryOn && (
         <>
           <LinkSiteDialog series={series} open={linking} onOpenChange={setLinking} />

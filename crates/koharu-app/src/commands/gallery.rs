@@ -497,8 +497,8 @@ pub struct SitePages {
 /// The Stop of the chapter that's downloading, while one is.
 static DOWNLOADING: Mutex<Option<Arc<AtomicBool>>> = Mutex::new(None);
 
-/// The one download slot, freed when it's dropped.
-struct Downloading(Arc<AtomicBool>);
+/// The one download slot, freed when it's dropped. It keeps the computer awake while it's held.
+struct Downloading(Arc<AtomicBool>, koharu_runtime::Awake);
 
 impl Downloading {
     fn take() -> anyhow::Result<Self> {
@@ -506,7 +506,7 @@ impl Downloading {
         ensure!(slot.is_none(), "another chapter is downloading");
         let stop = Arc::new(AtomicBool::new(false));
         *slot = Some(Arc::clone(&stop));
-        Ok(Self(stop))
+        Ok(Self(stop, koharu_runtime::keep_awake()))
     }
 
     fn stopped(&self) -> bool {

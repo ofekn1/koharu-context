@@ -1179,6 +1179,8 @@ function localizedLayerKind(layer: Layer, t: TFunction): string {
     const role = layer.content.role?.split('.').at(-1)
     if (role === 'dialogue') return t('layers.kinds.dialogue')
     if (role === 'free-text') return t('layers.kinds.freeText')
+    // Fork: Detect's role for a sound effect's block.
+    if (role === 'sfx') return t('layers.kinds.soundEffect')
     return t('layers.kinds.text')
   }
   return t('layers.kinds.image')

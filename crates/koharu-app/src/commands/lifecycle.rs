@@ -115,6 +115,13 @@ pub(crate) struct ProjectChannel {
     pub(crate) channel: Mutex<Option<Channel<Option<ProjectInfo>>>>,
 }
 
+/// Fork: the ID of a series changed outside the window, by an agent over MCP, so the series home
+/// shows the change straight away. The window's own saves refresh it themselves.
+#[derive(Default)]
+pub(crate) struct SeriesChannel {
+    pub(crate) channel: Mutex<Option<Channel<String>>>,
+}
+
 #[derive(Clone, Debug, Default, Serialize, Type)]
 pub struct DeviceResources {
     pub name: String,
@@ -156,6 +163,7 @@ pub(crate) async fn subscribe(
     on_download: Channel<Download>,
     on_resources: Channel<ModelResources>,
     on_project: Channel<Option<ProjectInfo>>,
+    on_series: Channel<String>,
 ) -> std::result::Result<StartupState, Error> {
     handle.state::<Initialization>().wait().await?;
 
@@ -164,6 +172,7 @@ pub(crate) async fn subscribe(
     *handle.state::<DownloadChannel>().channel.lock() = Some(on_download);
     *handle.state::<ResourceChannel>().channel.lock() = Some(on_resources);
     *handle.state::<ProjectChannel>().channel.lock() = Some(on_project);
+    *handle.state::<SeriesChannel>().channel.lock() = Some(on_series);
 
     let canvas = handle.state::<Desktop>().canvas_state();
     let preferences = Preferences::load()?;

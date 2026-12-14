@@ -40,7 +40,14 @@ export const modelNames: Record<ModelName, string> = {
 export function defaultModel(model: ModelName): PipelineModel {
   switch (model) {
     case 'koharu-layout-rfdetr-seg-2xl':
-      return { model, text_threshold: null, bubble_threshold: null, panel_threshold: null }
+      return {
+        model,
+        text_threshold: null,
+        bubble_threshold: null,
+        panel_threshold: null,
+        sound_effects: false,
+        sound_effect_threshold: null,
+      }
     case 'paddleocr-vl-1.6':
     case 'manga-ocr':
     case 'baberu-ocr':
@@ -85,6 +92,8 @@ export function replaceStage(
                   text_threshold: model.text_threshold ?? null,
                   bubble_threshold: model.bubble_threshold ?? null,
                   panel_threshold: model.panel_threshold ?? null,
+                  sound_effects: model.sound_effects ?? false,
+                  sound_effect_threshold: model.sound_effect_threshold ?? null,
                 }
               : (config.processor?.['koharu-layout-rfdetr-seg-2xl'] ?? null),
         },
