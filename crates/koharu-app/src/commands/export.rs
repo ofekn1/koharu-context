@@ -1,7 +1,6 @@
-//! A series chapter's export: the series home's *Export*, and *File → Export* for an
-//! open series chapter, both through upstream's export (`output::write_export`), to the chapter's
-//! fixed place in the series folder (`cfmt::export`). Each records the revision it exported, which
-//! the series home's *Exported* reads.
+//! A series chapter's export, from the series home or from *File → Export* with the chapter open:
+//! upstream's export (`output::write_export`), to the chapter's fixed place in the series folder
+//! (`cfmt::export`). It records the revision it exported, which the series home's *Exported* reads.
 
 use std::path::PathBuf;
 
@@ -73,36 +72,6 @@ pub(crate) fn encode(image: &RgbaImage, format: PageFormat) -> Result<Vec<u8>> {
         )?,
     }
     Ok(bytes)
-}
-
-/// Whether the series home opened this project as a chapter, so *File → Export* sends it to its
-/// fixed place.
-pub(crate) fn is_series_chapter(snapshot: &Snapshot) -> bool {
-    chapter::chapter_of(snapshot.project_id()).is_some()
-}
-
-/// *File → Export* for the open series chapter: PNG pages, PSDs, or a CBZ of PNG pages, as
-/// upstream's menu offers them.
-pub(crate) async fn export_open(
-    desktop: &Desktop,
-    snapshot: &Snapshot,
-    format: ExportFormat,
-) -> Result<PathBuf> {
-    let (series, chapter) =
-        chapter::chapter_of(snapshot.project_id()).context("the project isn't a series chapter")?;
-    let library = series::library()?;
-    let series = library.load(&series)?;
-    let chapter = series.chapter(&chapter)?.clone();
-    export_chapter(
-        desktop,
-        &library,
-        &series,
-        &chapter,
-        snapshot,
-        format,
-        PageFormat::Png,
-    )
-    .await
 }
 
 async fn export_chapter(
@@ -177,41 +146,13 @@ pub(crate) async fn export_series_chapters(
     for id in chapters {
         let exported = async {
             let chapter = loaded.chapter(&id)?;
-            // The open chapter holds its project's lock, so it's exported from the editor's
-            // snapshot, as the series home reads it.
-            let open = {
-                let project = project.project.lock().await;
-                project.as_ref().and_then(|project| {
-                    let (open_series, open_chapter) =
-                        chapter::chapter_of(project.session.project_id())?;
-                    (open_series == series && open_chapter == id).then(|| project.snapshot())
-                })
-            };
-            match open {
-                Some(snapshot) => {
-                    export_chapter(
-                        &desktop, &library, &loaded, chapter, &snapshot, format, pages,
-                    )
-                    .await
-                }
-                None => {
-                    let path = library.project_path(&loaded, chapter)?;
-                    // Held until the export ends, so the project's blobs stay readable.
-                    let session = koharu_scene::Session::open(&path)
-                        .await
-                        .with_context(|| format!("failed to open {}", path.display()))?;
-                    export_chapter(
-                        &desktop,
-                        &library,
-                        &loaded,
-                        chapter,
-                        &session.snapshot(),
-                        format,
-                        pages,
-                    )
-                    .await
-                }
-            }
+            let path = library.project_path(&loaded, chapter)?;
+            // A closed chapter's project is held until the export ends, so its blobs stay readable.
+            let (snapshot, _saved) = chapter::saved_or_open(&project, &series, &id, &path).await?;
+            export_chapter(
+                &desktop, &library, &loaded, chapter, &snapshot, format, pages,
+            )
+            .await
         }
         .await;
         exports.push(match exported {

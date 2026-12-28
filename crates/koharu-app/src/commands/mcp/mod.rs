@@ -14,7 +14,10 @@
 mod chapters;
 mod checks;
 mod editing;
+mod fonts;
+mod ids;
 mod pipeline;
+mod prompts;
 mod tags;
 
 use std::{net::Ipv4Addr, sync::Arc};
@@ -32,9 +35,10 @@ use parking_lot::Mutex;
 use rmcp::{
     ErrorData as McpError, Peer, RoleServer, ServerHandler,
     model::{
-        CallToolRequestParams, CallToolResponse, CallToolResult, ContentBlock, Implementation,
-        JsonObject, ListToolsResult, PaginatedRequestParams, ServerCapabilities, ServerConfig,
-        Tool, ToolAnnotations,
+        CallToolRequestParams, CallToolResponse, CallToolResult, ContentBlock,
+        GetPromptRequestParams, GetPromptResponse, Implementation, JsonObject, ListPromptsResult,
+        ListToolsResult, PaginatedRequestParams, ServerCapabilities, ServerConfig, Tool,
+        ToolAnnotations,
     },
     service::RequestContext,
     transport::streamable_http_server::{
@@ -66,33 +70,26 @@ const DEFAULT_PORT: u16 = 4100;
 /// the harness, as a skill or a system prompt (the user's call).
 const INSTRUCTIONS: &str = "\
 Koharu is a manga translation editor; you work in the window the user is looking at. \
-One chapter is open at a time: open_chapter changes what the user sees. \
-Pages and text blocks (elements) have IDs; use them exactly as given. \
-read_chapter lists the open chapter's blocks in reading order, the order Send translates them in, \
-compactly: start there rather than inspect_project, which is the whole project with its typography. \
-read_chapter and read_send_warnings read another chapter too, given its series and chapter, without opening it; \
-find_text searches a series' chapters for a word. \
-Each block's number is its place on its page, as view_page draws it with boxes=true; \
-find_order_guesses lists the pages where Detect's order was a guess, the only ones to view when \
-checking reading order; set_reading_order changes a page's order. \
-read_send_warnings lists what the Send panel warns the user about before a Send. \
-A block's tags are its type (dialogue, narration, sfx, not_text and so on), and optionally its speaker, \
-who it is spoken to and who it talks about; set_tags sets them. 'japanese_by' and 'english_by' say who wrote a text: \
-user, ocr, koharu (stage 1's rough translate), send, or agent (you). \
-Every change is one undo step, which the user can undo with Ctrl+Z. \
-A block's 'flags' are Koharu's own doubts; 'flagged' lists the flags raised for the user, flag_lines' among them. \
-Give every change a short reason: it goes in the chapter's history for the user. \
-A whole chapter's read_chapter can be larger than a tool result: read a few pages at a time. \
-Each chapter keeps its history, the user's changes and agents' alike: chapter_history lists it. \
+A series has chapters, one open at a time: open_chapter changes what the user sees, and the reading \
+tools that take a series and chapter don't. \
+Pages and text blocks have 8-character IDs; a page can be given by its label or its number in the \
+chapter instead. A block's number is its place on its page in reading order, as view_page draws it \
+with boxes=true. Boxes are x, y, width, height in page pixels. \
+Start with read_chapter, a few pages at a time on a long chapter. \
+'japanese_by' and 'english_by' say who wrote a text: user, ocr, koharu (stage 1's rough translate), \
+send, or agent (you). Never change a line the user wrote unless they asked. \
+Each change to a chapter is an undo step the user can take back with Ctrl+Z: give it a short reason, \
+which its history keeps. Changes to a series are saved at once, with a backup. \
 Before you edit a chapter you worked on before, call changes_since with the revision your last visit \
-ended at (read_chapter's 'revision', or changes_since's 'head'), to see what the user changed since, \
-and keep his fixes. Remember the revision you end at for the next visit.";
+ended at, to see what the user changed since, and keep their fixes. \
+The prompts new-series, prep-chapter, check-ocr, check-translation and check-lettering say how to \
+do each job.";
 
 /// The most lines one call reads, writes, flags or tags.
 pub(super) const MOST_LINES: usize = 200;
 
-/// The lines of `layers`, each as read_chapter shows it with its page: what a call that changes
-/// lines answers with.
+/// The lines of `layers`, each as read_chapter shows it without its box, with its page: what a call
+/// that changes lines answers with.
 pub(super) fn read_lines(snapshot: &Snapshot, layers: &[EntityId]) -> Result<Vec<Value>> {
     Ok(cfmt::agent::read(snapshot, &[])?
         .into_iter()
@@ -101,7 +98,10 @@ pub(super) fn read_lines(snapshot: &Snapshot, layers: &[EntityId]) -> Result<Vec
             page.lines
                 .into_iter()
                 .filter(|line| layers.contains(&line.id))
-                .map(move |line| json!({ "page_label": label, "line": line }))
+                .map(move |mut line| {
+                    line.r#box = None;
+                    json!({ "page_label": label, "line": line })
+                })
         })
         .collect())
 }
@@ -114,6 +114,9 @@ pub(super) enum Group {
     Pipeline,
     Checks,
     Tags,
+    /// Upstream's tools an agent rarely needs, off until the user turns them on: every tool listed
+    /// takes room in its context.
+    Layout,
 }
 
 /// What a tool does, for its MCP annotations, read-only mode and the log.
@@ -127,12 +130,19 @@ pub(super) enum Kind {
     /// Studio or Ollama too.
     Frees,
     Change,
+    /// Changes a series' own file: no chapter's history has it, so it takes no reason.
+    Series,
     /// A change that deletes (the user's call: kept, marked so a harness asks first).
     Destroys,
 }
 
 impl Kind {
     fn changes(self) -> bool {
+        matches!(self, Self::Change | Self::Series | Self::Destroys)
+    }
+
+    /// Whether what it commits goes in the chapter's history, with a reason.
+    fn has_history(self) -> bool {
         matches!(self, Self::Change | Self::Destroys)
     }
 }
@@ -174,6 +184,7 @@ pub struct McpSettings {
     pub pipeline: bool,
     pub checks: bool,
     pub tags: bool,
+    pub layout: bool,
 }
 
 impl Default for McpSettings {
@@ -187,6 +198,7 @@ impl Default for McpSettings {
             pipeline: true,
             checks: true,
             tags: true,
+            layout: false,
         }
     }
 }
@@ -207,6 +219,7 @@ impl McpSettings {
             Group::Pipeline => self.pipeline,
             Group::Checks => self.checks,
             Group::Tags => self.tags,
+            Group::Layout => self.layout,
         };
         group && !(self.read_only && definition.kind.changes())
     }
@@ -425,23 +438,24 @@ struct Koharu {
     stop: CancellationToken,
 }
 
-impl Koharu {
-    fn definitions(&self) -> Vec<Definition> {
-        let mut definitions = editing::definitions(&self.shared.host);
-        definitions.extend(chapters::definitions());
-        definitions.extend(pipeline::definitions());
-        definitions.extend(checks::definitions());
-        definitions.extend(tags::definitions());
-        definitions
-    }
+fn definitions() -> Vec<Definition> {
+    let mut definitions = editing::definitions();
+    definitions.extend(chapters::definitions());
+    definitions.extend(fonts::definitions());
+    definitions.extend(pipeline::definitions());
+    definitions.extend(checks::definitions());
+    definitions.extend(tags::definitions());
+    definitions
+}
 
+impl Koharu {
     async fn call(
         &self,
         name: &str,
         mut arguments: JsonObject,
         context: &RequestContext<RoleServer>,
     ) -> Result<CallToolResult> {
-        let definitions = self.definitions();
+        let definitions = definitions();
         let definition = definitions
             .iter()
             .find(|definition| definition.name == name)
@@ -459,6 +473,17 @@ impl Koharu {
             Some(Value::String(reason)) => Some(reason),
             _ => None,
         };
+        // read_chapter can read another chapter, so it finds its pages in the one it reads.
+        if name != "read_chapter" {
+            let open =
+                crate::commands::chapter::open_snapshot(&handle.state::<CurrentProject>()).await;
+            let mut given = Value::Object(arguments);
+            ids::expand(&mut given, open.as_ref().map(|(snapshot, _)| snapshot))?;
+            let Value::Object(expanded) = given else {
+                unreachable!("an object stays one")
+            };
+            arguments = expanded;
+        }
         let client = context.peer.peer_info().map_or_else(
             || "an MCP client".to_owned(),
             |info| info.client_info.name.clone(),
@@ -484,13 +509,13 @@ impl Koharu {
         });
         let before = revision(handle).await;
         let outcome = match definition.group {
-            Group::Chapters => chapters::call(handle, &self.shared.host, name, arguments).await,
+            Group::Chapters => chapters::call(handle, name, arguments, &cause).await,
             Group::Pipeline => {
                 pipeline::call(handle, name, arguments, &control, context, &cause).await
             }
             Group::Checks => checks::call(handle, name, arguments, &control, &cause).await,
             Group::Tags => tags::call(handle, name, arguments, &cause).await,
-            Group::PageEditing => {
+            Group::PageEditing | Group::Layout => {
                 editing::call(handle, &self.shared.host, name, arguments, &control, &cause).await
             }
         };
@@ -512,8 +537,20 @@ impl Koharu {
             };
             processing::note_run_end(handle, run, outcome, error).await;
         }
-        let outcome = outcome?;
-        Ok(result(outcome.invocation))
+        let mut invocation = outcome?.invocation;
+        if definition.name != "inspect_project"
+            && let Some(answer) = invocation.value.as_object_mut()
+        {
+            // The window's undo state and open page, which upstream's agent gets with each change.
+            answer.remove("project");
+            // Where a change to the chapter left it, for changes_since; upstream's answers have it.
+            if definition.kind.has_history()
+                && let Some(after) = after
+            {
+                answer.entry("revision").or_insert_with(|| json!(after));
+            }
+        }
+        Ok(result(invocation))
     }
 }
 
@@ -536,14 +573,16 @@ async fn revision(handle: &AppHandle<CefRuntime>) -> Option<u64> {
 
 /// An invocation as MCP content: its value as JSON, then its images.
 fn result(invocation: Invocation) -> CallToolResult {
-    let mut content = vec![ContentBlock::text(invocation.value.to_string())];
+    let mut content = vec![ContentBlock::text(ids::shorten(
+        &invocation.value.to_string(),
+    ))];
     for image in invocation.images {
         if let Some((mime, data)) = image
             .data_url
             .strip_prefix("data:")
             .and_then(|rest| rest.split_once(";base64,"))
         {
-            content.push(ContentBlock::text(image.label));
+            content.push(ContentBlock::text(ids::shorten(&image.label)));
             content.push(ContentBlock::image(data, mime));
         }
     }
@@ -556,6 +595,7 @@ impl ServerHandler for Koharu {
             ServerCapabilities::builder()
                 .enable_tools()
                 .enable_tool_list_changed()
+                .enable_prompts()
                 .build(),
         )
         .with_server_info(Implementation::new("koharu", env!("CARGO_PKG_VERSION")))
@@ -569,13 +609,30 @@ impl ServerHandler for Koharu {
     ) -> Result<ListToolsResult, McpError> {
         self.shared.peers.lock().push(context.peer.clone());
         let settings = McpSettings::load().map_err(internal)?;
-        let tools = self
-            .definitions()
+        let tools = definitions()
             .into_iter()
             .filter(|definition| settings.allows(definition))
             .map(tool)
             .collect();
         Ok(ListToolsResult::with_all_items(tools))
+    }
+
+    async fn list_prompts(
+        &self,
+        _request: Option<PaginatedRequestParams>,
+        _context: RequestContext<RoleServer>,
+    ) -> Result<ListPromptsResult, McpError> {
+        Ok(ListPromptsResult::with_all_items(prompts::list()))
+    }
+
+    async fn get_prompt(
+        &self,
+        request: GetPromptRequestParams,
+        _context: RequestContext<RoleServer>,
+    ) -> Result<GetPromptResponse, McpError> {
+        prompts::get(&request.name).map(Into::into).ok_or_else(|| {
+            McpError::invalid_params(format!("Koharu has no prompt {}", request.name), None)
+        })
     }
 
     async fn call_tool(
@@ -587,7 +644,9 @@ impl ServerHandler for Koharu {
         Ok(match self.call(&request.name, arguments, &context).await {
             Ok(result) => result,
             // A tool's failure goes to the model, which can act on it, not to the harness.
-            Err(error) => CallToolResult::error(vec![ContentBlock::text(format!("{error:#}"))]),
+            Err(error) => CallToolResult::error(vec![ContentBlock::text(ids::shorten(&format!(
+                "{error:#}"
+            )))]),
         }
         .into())
     }
@@ -595,6 +654,70 @@ impl ServerHandler for Koharu {
 
 fn internal(error: anyhow::Error) -> McpError {
     McpError::internal_error(format!("{error:#}"), None)
+}
+
+/// Takes out of a schema what tells an agent nothing it needs: number formats, defaults, a null for
+/// an argument it can leave out, and the names of types used once, which go where they're used. What
+/// the server accepts is unchanged. A null that means something of its own stays: its description
+/// says so.
+fn slim(schema: &mut Value) {
+    let definitions = schema
+        .as_object_mut()
+        .and_then(|schema| schema.remove("$defs"))
+        .unwrap_or_default();
+    slim_with(schema, &definitions);
+}
+
+fn slim_with(schema: &mut Value, definitions: &Value) {
+    let Value::Object(fields) = schema else {
+        return;
+    };
+    let null_means_something = fields
+        .get("description")
+        .and_then(Value::as_str)
+        .is_some_and(|description| description.contains("null"));
+    if !null_means_something {
+        if let Some(Value::Array(types)) = fields.get_mut("type") {
+            types.retain(|kind| kind != "null");
+            if let [kind] = types.as_slice() {
+                let kind = kind.clone();
+                fields.insert("type".to_owned(), kind);
+            }
+        }
+        if let Some(Value::Array(options)) = fields.get_mut("anyOf") {
+            options.retain(|option| option["type"] != "null");
+            if let [Value::Object(option)] = options.as_slice() {
+                let option = option.clone();
+                fields.remove("anyOf");
+                fields.extend(option);
+            }
+        }
+    }
+    let used = fields
+        .remove("$ref")
+        .and_then(|name| Some(definitions.get(name.as_str()?.rsplit('/').next()?)?.clone()));
+    if let Some(Value::Object(used)) = used {
+        for (name, value) in used {
+            // A type's own description is for the code; the argument's is for the agent.
+            if name != "description" {
+                fields.insert(name, value);
+            }
+        }
+    }
+    for name in ["format", "default", "additionalProperties"] {
+        fields.remove(name);
+    }
+    if fields.get("minimum") == Some(&json!(0)) {
+        fields.remove("minimum");
+    }
+    if let Some(Value::Object(properties)) = fields.get_mut("properties") {
+        for property in properties.values_mut() {
+            slim_with(property, definitions);
+        }
+    }
+    if let Some(items) = fields.get_mut("items") {
+        slim_with(items, definitions);
+    }
 }
 
 /// A definition as MCP lists it. A change tool takes an optional reason for the chapter's history,
@@ -611,14 +734,16 @@ fn tool(definition: Definition) -> Tool {
     // request when one of its tools has none. Upstream 432fbb98 adds it to its agent's `NoArgs`;
     // here every tool's schema passes through this function, so it's added once for all of them.
     let properties = schema.entry("properties").or_insert_with(|| json!({}));
-    if definition.kind.changes()
+    if definition.kind.has_history()
         && let Value::Object(properties) = properties
     {
-        properties.insert(
-            "reason".to_owned(),
-            json!({ "type": "string", "description": "Why, in a few words, for the chapter's history" }),
-        );
+        properties.insert("reason".to_owned(), json!({ "type": "string" }));
     }
+    let mut schema = Value::Object(schema);
+    slim(&mut schema);
+    let Value::Object(schema) = schema else {
+        unreachable!("a schema stays an object")
+    };
     let annotations = ToolAnnotations::new()
         .read_only(definition.kind == Kind::Read)
         .destructive(definition.kind == Kind::Destroys);
@@ -685,17 +810,11 @@ pub(crate) async fn new_mcp_token(
 mod tests {
     use serde_json::json;
 
-    use super::{McpSettings, chapters, checks, pipeline, tags, tool};
+    use super::{INSTRUCTIONS, McpSettings, definitions, pipeline, tool};
 
     #[test]
     fn every_tool_lists_properties() {
-        let tools: Vec<_> = chapters::definitions()
-            .into_iter()
-            .chain(pipeline::definitions())
-            .chain(checks::definitions())
-            .chain(tags::definitions())
-            .map(tool)
-            .collect();
+        let tools: Vec<_> = definitions().into_iter().map(tool).collect();
         for tool in &tools {
             assert!(
                 tool.input_schema
@@ -706,7 +825,7 @@ mod tests {
                 tool.input_schema
             );
         }
-        for name in ["list_series", "inspect_project", "unload_engine", "unload"] {
+        for name in ["inspect_project", "unload_engine", "unload"] {
             let tool = tools
                 .iter()
                 .find(|tool| tool.name == name)
@@ -717,6 +836,60 @@ mod tests {
                 "{name}"
             );
         }
+    }
+
+    /// Every listed tool goes in an agent's context, on each request for some, a local model's
+    /// among them. A new tool has to fit: shorten another, or put how to use it in a skill.
+    #[test]
+    fn the_tools_listed_by_default_stay_small() {
+        const MOST: usize = 20_000;
+        let settings = McpSettings::default();
+        let mut sizes = definitions()
+            .into_iter()
+            .filter(|definition| settings.allows(definition))
+            .map(tool)
+            .map(|tool| {
+                let schema = serde_json::to_string(&tool.input_schema).unwrap();
+                let description = tool.description.as_deref().unwrap_or_default();
+                let size = tool.name.chars().count()
+                    + description.chars().count()
+                    + schema.chars().count();
+                (size, tool.name)
+            })
+            .collect::<Vec<_>>();
+        sizes.sort_by_key(|(size, _)| std::cmp::Reverse(*size));
+        let total: usize = sizes.iter().map(|(size, _)| size).sum();
+        println!(
+            "{total} characters, and {} of instructions: {sizes:?}",
+            INSTRUCTIONS.len()
+        );
+        assert!(
+            total <= MOST,
+            "{total} characters, at most {MOST}: {sizes:?}"
+        );
+    }
+
+    #[test]
+    fn a_schema_loses_only_what_an_agent_doesnt_need() {
+        let listed = |name: &str| {
+            let definition = definitions()
+                .into_iter()
+                .find(|definition| definition.name == name)
+                .unwrap();
+            serde_json::to_value(&tool(definition).input_schema).unwrap()
+        };
+        let tags = listed("set_tags");
+        let line = &tags["properties"]["lines"]["items"];
+        assert_eq!(line["properties"]["type"]["enum"][0], "dialogue");
+        // A null speaker clears it, so it stays allowed.
+        assert_eq!(
+            line["properties"]["speaker"]["type"],
+            json!(["string", "null"])
+        );
+        assert_eq!(line["properties"]["reviewed"], json!({ "type": "boolean" }));
+        assert!(!tags.to_string().contains("$ref"));
+        // A series has no history for a reason to go in.
+        assert!(listed("set_glossary")["properties"].get("reason").is_none());
     }
 
     #[test]

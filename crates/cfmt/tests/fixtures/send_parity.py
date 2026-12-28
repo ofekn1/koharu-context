@@ -73,8 +73,8 @@ def tags(block_type="dialogue", translate=True, speaker=None, addressee=(), refe
 
 
 # Every text block of the chapter in reading order, as the fork reads them from Koharu, each ID a
-# text content entity's: page 3 has no text, and the 5th and 6th blocks aren't sent (not_text,
-# Translate off).
+# text content entity's: page 3 has no text, and the 5th, 6th and 14th blocks aren't sent (not_text,
+# Translate off, no Japanese).
 BLOCKS = [
     {"id": "00000000-0000-7000-8000-000000000001", "page": 1, "source": "カイ、起きて！", "tags": tags(speaker="mira", addressee=["kai"])},
     {"id": "00000000-0000-7000-8000-000000000002", "page": 1, "source": "（まだ眠い…）", "tags": tags("thought", speaker="kai")},
@@ -92,19 +92,21 @@ BLOCKS = [
     {"id": "00000000-0000-7000-8000-000000000013", "page": 4, "source": '"引用"と\\記号', "tags": tags(speaker="old-man")},
     {"id": "00000000-0000-7000-8000-000000000014", "page": 4, "source": "", "tags": tags(speaker="mira")},
     {"id": "00000000-0000-7000-8000-000000000015", "page": 4, "source": "了解", "tags": tags(speaker="sora")},
+    {"id": "00000000-0000-7000-8000-000000000016", "page": 4, "source": "行こう", "tags": tags(speaker="kai")},
 ]
 
 
 def chapter_input(cast: SeriesLabels, uses_labels=frozenset({"block_type", "speaker", "addressee", "refers_to"})
                   ) -> ChapterInput:
     """cfmt.eval.runner.chapter_input's blocks, from the fork's blocks: only the scored ones, with
-    only the tags the variant uses."""
+    only the tags the variant uses. A scored block with no Japanese is left out too, as the fork
+    does: the prototype would send it as an empty line."""
     order = {}
     blocks = []
     for b in BLOCKS:
         order[b["page"]] = order.get(b["page"], 0) + 1
         t = b["tags"]
-        if not t["translate"] or t["block_type"] == "not_text":
+        if not t["translate"] or t["block_type"] == "not_text" or not b["source"].strip():
             continue
         blocks.append(InputBlock(id=b["id"], page=b["page"], order=order[b["page"]], box=(0, 0, 1, 1),
                                  source=b["source"], block_type=t["block_type"],

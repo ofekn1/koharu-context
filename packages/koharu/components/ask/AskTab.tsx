@@ -23,7 +23,14 @@ import { Textarea } from '@koharu/ui/components/textarea'
 import { cn } from '@koharu/ui/lib/utils'
 
 import { ModelPicker, pickKey, useCallModel } from '../chapter/ModelPicker'
-import { contextFor, loadLocal, needsLoad, useLocalModel } from '../chapter/models'
+import {
+  atContext,
+  contextFor,
+  loadLocal,
+  needsLoad,
+  useLocalModel,
+  useLocalServer,
+} from '../chapter/models'
 import { dollars, isLocal, useChapterSend, useSendModels } from '../chapter/send'
 import { StopSend, useElapsed } from '../chapter/SendPanel'
 import { errorText } from '../series/format'
@@ -109,7 +116,10 @@ function AskChapter({ send }: { send: ChapterSend }) {
   const open = stored?.chapter === chapter ? stored : null
   const lines = useAskLines(open?.setup ?? null)
   const model = useAskModel(send)
-  const reads = useReadsImages(model).data
+  // Unsloth Studio says whether a model reads images only while it's loaded, so it's asked again
+  // once the model loads: the tab stays mounted, so nothing else would.
+  const loaded = useLocalModel(model).data?.loaded
+  const reads = useReadsImages(model, loaded).data
   const [changing, setChanging] = useState(false)
   const [menu, setMenu] = useState(false)
 
@@ -916,7 +926,8 @@ function VersionCard({
 }
 
 /** The question, Ask's model, the next call's estimate, and Ask. A model on this PC that's loaded
- * too short for the call is loaded first, as Send loads it. */
+ * too short for the call, or that its server wouldn't load for it, is loaded first, as Send loads
+ * it. */
 function Composer({
   send,
   model,
@@ -948,7 +959,8 @@ function Composer({
       ? ''
       : `, ${dollars(pagesUsd, 3)} of it the ${pages.length === 1 ? 'page' : 'pages'}`
   const localState = useLocalModel(model).data
-  const loadFirst = context !== null && needsLoad(model, localState, context)
+  const server = useLocalServer(model.source).data
+  const loadFirst = context !== null && needsLoad(server, localState, context)
   const rewrite = lines?.lines.filter((line) => line.rewrite).length ?? 0
   const ready = running === null && loading !== '' && rewrite > 0 && !overCap
 
@@ -1032,11 +1044,11 @@ function Composer({
         <div className='flex items-center gap-2'>
           <span className='min-w-0 flex-1 text-[12px] leading-[17px] text-muted-foreground'>
             {loading === '' ? (
-              `Loading ${model.model} at ${context?.toLocaleString()} tokens…`
+              `Loading ${model.model}${atContext(server, context)}…`
             ) : loading ? (
               <span className='text-destructive'>Couldn&apos;t load it: {loading}</span>
             ) : local && loadFirst ? (
-              `Loads it first at ${context?.toLocaleString()} tokens`
+              `Loads it first${atContext(server, context)}`
             ) : null}
           </span>
           <Button

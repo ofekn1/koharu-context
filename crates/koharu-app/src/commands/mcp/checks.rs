@@ -38,73 +38,55 @@ pub(super) fn definitions() -> Vec<Definition> {
         definition::<FindSuspectLines>(
             "find_suspect_lines",
             Kind::Read,
-            "The open chapter's lines OCR may have misread, in reading order, by read_chapter's \
-             page and block numbers, each with why: low_score (Detect was unsure), no_japanese, \
-             empty, placeholder (a glyph or token an OCR model writes for what it can't read), \
-             odd_characters (ones Japanese text doesn't use, listed), repeated (a model's loop), \
-             little_text (room in the box for many more characters than it holds, at this \
-             chapter's usual size), engines_disagree (a read_with reading that differs in more \
-             than punctuation style), and overlaps (most of its box is inside another block's, \
-             named by number and ID: likely a piece of that block's text read twice, which Send \
-             would translate twice; ask the user before deleting the pieces). An answered doubt \
-             doesn't come back: low_score once you or the user rewrote the Japanese, and \
-             engines_disagree once the Japanese changed or you settled it with settle_readings. \
-             Lines the user reviewed are left out unless reviewed=true. Each gives its second \
-             readings and the flags already raised on it. Writes nothing.",
+            "The open chapter's lines OCR may have misread, each with why: low_score (Detect was \
+             unsure), no_japanese, empty, placeholder (what an OCR model writes for text it can't \
+             read), odd_characters, repeated, little_text (the box has room for many more \
+             characters), engines_disagree (read_with read it otherwise), and overlaps (mostly \
+             inside another block, so likely the same text twice: ask before deleting it). A \
+             doubt goes once it's fixed or settled, but low_score and little_text stay on a line \
+             that was right. Lines the user reviewed are left out unless reviewed=true.",
         ),
         definition::<FindOrderGuesses>(
             "find_order_guesses",
             Kind::Read,
-            "The open chapter's pages where Detect's reading order was a guess: bubbles or lines \
-             no gutter separated, so Detect read them top edge first. Each page gives its groups \
-             of blocks, by read_chapter's numbers and IDs, in the order Detect put them. Detect's \
-             own order can be wrong only inside these groups, so to check a chapter's reading \
-             order, view only the pages listed here (view_page with boxes=true) and fix a page \
-             with set_reading_order; don't view the others for their order. A block the user \
-             drew is in no group. Writes nothing.",
+            "The open chapter's pages where Detect guessed the reading order, with the groups of \
+             blocks it guessed in. The order can be wrong only there, so view only these pages \
+             (view_page with boxes=true) to check it, and fix one with set_reading_order.",
         ),
         definition::<ReadWith>(
             "read_with",
             Kind::Read,
-            "Read lines again with another OCR engine than the one that read them, for a second \
-             opinion. Best first, as measured on the fork's test chapter: manga_ocr_ar, \
-             hayai_v2_7, manga_ocr, hayai, paddleocr_vl, baberu; take the first that didn't read \
-             the lines, which is refused. Writes nothing: each line's reading is \
-             given beside its Japanese, with whether they agree, and kept for \
-             find_suspect_lines. The first call loads the engine on the GPU beside the \
-             pipeline's models, which can take a minute; it stays loaded for the next calls \
-             until unload (every model Koharu loaded) or unload_engine (this engine alone, \
-             there when the Pipeline tools are off), so call one when done. Give elements or \
-             pages, at most 200 lines a call.",
+            "Read lines again with a second OCR engine. Lists only the lines it read otherwise \
+             and counts those that agree; find_suspect_lines keeps the readings. Writes nothing. \
+             Best engine first: manga_ocr_ar, hayai_v2_7, manga_ocr, hayai, paddleocr_vl, baberu; \
+             the one that read the lines is refused, so take the next. Give elements or pages, at \
+             most 200 lines a call. The engine stays on the GPU until unload.",
         ),
         definition::<SettleReadings>(
             "settle_readings",
             Kind::Read,
-            "Say you looked at these lines (view_block) and their Japanese is right as it is, so \
-             their second readings stop counting as engines_disagree in find_suspect_lines. \
-             Holds until a line's Japanese or box changes. It doesn't mark a line reviewed, \
-             which stays the user's, and writes nothing to the chapter.",
+            "Say these lines' Japanese is right as it is, after looking at them with view_block, \
+             so their second readings stop counting in find_suspect_lines. Writes nothing to the \
+             chapter.",
         ),
         definition::<NoArguments>(
             "unload_engine",
             Kind::Read,
-            "Free the GPU memory of the OCR engine read_with loaded. Its readings are kept.",
+            "Free the GPU of read_with's engine only. Its readings are kept.",
         ),
         definition::<FlagLines>(
             "flag_lines",
             Kind::Change,
-            "Flag lines for the user, each with a note: what to look at, such as a reading you \
-             couldn't settle. A flag shows on its line in Koharu's window, where the user clears \
-             it, and in read_chapter's 'flagged'. Every flag is checked before any is raised, and \
-             one bad flag (an unknown ID, an empty note, a flag the line has already) refuses the \
-             whole call, with each refused flag and why. Each flag is its own undo step. At most \
-             200 flags a call: look over a page's lines first, then flag them in one call. \
-             Answers with each flagged line as read_chapter shows it.",
+            "Flag lines for the user, each with a note on what to look at. The flag shows on its \
+             line in Koharu's window, where the user clears it. One bad flag (an unknown ID, an \
+             empty note, a flag already there) refuses the whole call. At most 200 a call.",
         ),
         definition::<AnswerFlag>(
             "answer_flag",
             Kind::Change,
-            "Answer a check's flag on a line 'Not a problem', as the user does in Koharu's              window, when the check is wrong about this line: a glossary name left out of a              first-person line on purpose, say. The flag goes, and the check raises it again              once the line's Japanese or English changes. An overflow flag goes when the English              fits instead, and a note flag_lines raised is the user's to clear. One undo step.",
+            "Answer a check's flag on a line 'Not a problem', when the check is wrong about it. \
+             It comes back if the line's Japanese or English changes. Not for overflow flags, \
+             which go when the English fits, or flag_lines' notes, which are the user's to clear.",
         ),
     ]
 }
@@ -359,8 +341,16 @@ async fn read_with(
         .await?;
     let stopped = readings.len() < layers.len();
     let whole = agent::read(&snapshot, &[])?;
-    let lines = readings
+    let read = readings.len();
+    // Only the lines it read otherwise: the agent has the Japanese of the others already.
+    let differ = readings
         .into_iter()
+        .filter(|(layer, reading)| {
+            whole
+                .iter()
+                .flat_map(|page| &page.lines)
+                .any(|line| line.id == *layer && !suspect::agrees(reading, &line.japanese))
+        })
         .filter_map(|(layer, reading)| {
             whole.iter().find_map(|page| {
                 let line = page.lines.iter().find(|line| line.id == layer)?;
@@ -370,7 +360,6 @@ async fn read_with(
                     "id": layer,
                     "japanese": line.japanese,
                     "reading": reading,
-                    "agrees": suspect::agrees(&reading, &line.japanese),
                 }))
             })
         })
@@ -378,7 +367,9 @@ async fn read_with(
     Invocation::read(json!({
         "engine": second_reading::name(&engine),
         "stopped": stopped,
-        "lines": lines,
+        "read": read,
+        "agree": read - differ.len(),
+        "differ": differ,
     }))
 }
 

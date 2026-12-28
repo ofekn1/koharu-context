@@ -13,7 +13,7 @@ use cfmt::{
     agent,
     lines::{self, Field, LineChange, LineEdit},
 };
-use koharu_agent::{Host as _, Invocation, ToolCall};
+use koharu_agent::{Invocation, ToolCall};
 use koharu_desktop::Desktop;
 use koharu_scene::{Cause, Commit, EntityId, Revision, Step};
 use rmcp::model::JsonObject;
@@ -26,40 +26,47 @@ use tauri_runtime_cef::CefRuntime;
 use super::{Definition, Group, Kind, MOST_LINES, Outcome, read_lines};
 use crate::commands::{
     ChannelExt as _, add_block,
-    agent::host::KoharuHost,
+    agent::host::{self, KoharuHost},
     canvas::CanvasChannel,
     chapter,
     project::{CurrentProject, Project},
 };
 
-/// Upstream's tools in this group, and what each does.
-const TOOLS: &[(&str, Kind)] = &[
-    ("rename_page", Kind::Change),
-    ("move_page", Kind::Change),
-    ("delete_pages", Kind::Destroys),
-    ("add_text_box", Kind::Change),
-    ("set_typography", Kind::Change),
-    ("set_geometry", Kind::Change),
-    ("set_visibility", Kind::Change),
-    ("delete_elements", Kind::Destroys),
-    ("move_element", Kind::Change),
+/// Upstream's tools the server lists, and what each does.
+const TOOLS: &[(&str, Group, Kind)] = &[
+    ("rename_page", Group::Layout, Kind::Change),
+    ("move_page", Group::Layout, Kind::Change),
+    ("delete_pages", Group::Layout, Kind::Destroys),
+    ("add_text_box", Group::PageEditing, Kind::Change),
+    ("set_typography", Group::PageEditing, Kind::Change),
+    ("set_geometry", Group::PageEditing, Kind::Change),
+    ("set_visibility", Group::Layout, Kind::Change),
+    ("delete_elements", Group::PageEditing, Kind::Destroys),
+    ("move_element", Group::Layout, Kind::Change),
+    ("inspect_project", Group::Layout, Kind::Read),
 ];
 
-pub(super) fn definitions(host: &KoharuHost) -> Vec<Definition> {
-    let upstream = host.tools();
+pub(super) fn definitions() -> Vec<Definition> {
+    let upstream = host::tools();
     TOOLS
         .iter()
-        .filter_map(|(name, kind)| {
+        .filter_map(|(name, group, kind)| {
             let tool = upstream.iter().find(|tool| tool.name == *name)?;
             let description = match *name {
                 // The two boxes a block has, said where an agent picks the tool.
                 "set_geometry" => format!(
-                    "{} This is where the English is lettered, as a resize in the window is. \
-                     It is not the block's 'box' in read_chapter, view_page and \
-                     find_suspect_lines: that one is where Detect found the Japanese, which OCR \
-                     read and Inpaint cleaned, and set_block_box changes it.",
+                    "{} This is where the English is lettered, not the block's 'box' around its \
+                     Japanese, which set_block_box changes.",
                     tool.description
                 ),
+                "set_typography" => "Replace a block's typography settings, all of them. Fonts \
+                                     are list_fonts' names; one set here is the block's own, and \
+                                     apply_series_fonts leaves it."
+                    .to_owned(),
+                "inspect_project" => "The whole open project as upstream Koharu sees it, \
+                                      typography and configuration included: hundreds of \
+                                      thousands of characters, with full IDs."
+                    .to_owned(),
                 "move_element" => format!(
                     "{} To put a page's text blocks in reading order, use set_reading_order, \
                      which needs no parent ID.",
@@ -69,7 +76,7 @@ pub(super) fn definitions(host: &KoharuHost) -> Vec<Definition> {
             };
             Some(Definition {
                 name,
-                group: Group::PageEditing,
+                group: *group,
                 kind: *kind,
                 description,
                 schema: tool.parameters.clone(),
@@ -79,17 +86,13 @@ pub(super) fn definitions(host: &KoharuHost) -> Vec<Definition> {
             name: "set_lines",
             group: Group::PageEditing,
             kind: Kind::Change,
-            description: format!(
-                "Write the Japanese or English of many lines at once, as you, the agent, not as \
-                 the user: each edit gives a block's ID, the field (japanese or english), the new \
-                 text, and a short reason for the chapter's history. An empty English removes the \
-                 line's English; the Japanese can't be removed. Every edit is checked before \
-                 anything is written, and one bad edit (an unknown ID, a line edited twice, a text \
-                 that is that already) refuses the whole call, with each refused edit and why. \
-                 Each line is its own undo step, with its own reason. At most {MOST_LINES} edits \
-                 a call: look over a page's lines first, then write them in one call. Answers with \
-                 each line as read_chapter shows it."
-            ),
+            description:
+                "Write the Japanese or English of many lines, as the agent. Each edit is its own \
+                 undo step with its own reason, though the history lists the call as one entry. An \
+                 empty English removes it; the Japanese can't be removed. One bad edit (an unknown \
+                 ID, a line edited twice, a text already there) refuses the whole call. At most 200 \
+                 a call."
+                    .to_owned(),
             schema: serde_json::to_value(schema_for!(SetLines)).expect("schema serializes"),
         }))
         .chain(std::iter::once(Definition {
@@ -97,15 +100,12 @@ pub(super) fn definitions(host: &KoharuHost) -> Vec<Definition> {
             group: Group::PageEditing,
             kind: Kind::Change,
             description:
-                "Add a text block for Japanese Detect missed, as the user's Read tool does: \
-                          give the page and a box around the text in page pixels (x, y, width, \
-                          height from the top left, as read_chapter's boxes). OCR reads it, it \
-                          takes its place in the reading order, and it's cleaned as Detect's \
-                          lines are (clean: auto cleans inside a bubble only, yes cleans the box \
-                          on art too, no leaves it), as one undo step. Refused on a page Detect \
-                          hasn't run on, or when the box's center is on a block already there. \
-                          Answers with the block's ID, the block before it in the reading order, \
-                          and what OCR read."
+                "Add a text block for Japanese Detect missed: a box around the text, in page \
+                 pixels. OCR reads it, it takes its place in the reading order. Its \
+                 Japanese is cleaned in a bubble, but on art only with clean=yes, which can smear \
+                 it. The answer's cleaning says when: now, at_inpaint (with the page's Inpaint) \
+                 or no. Refused on a page Detect hasn't run on, or when the \
+                 box's center is on another block."
                     .to_owned(),
             schema: serde_json::to_value(schema_for!(AddBlock)).expect("schema serializes"),
         }))
@@ -113,28 +113,23 @@ pub(super) fn definitions(host: &KoharuHost) -> Vec<Definition> {
             name: "set_block_box",
             group: Group::PageEditing,
             kind: Kind::Change,
-            description: "Give a block a new box around its Japanese, when Detect's box is the \
-                          wrong size or place: the 'box' read_chapter, view_page, view_block and \
-                          find_suspect_lines show, which read_with reads and, outside a bubble, \
-                          the English is lettered in. Give the block and the box in page pixels \
-                          (x, y, width, height from the top left). What the box now covers is \
-                          cleaned as add_block cleans (clean: auto, yes or no); art cleaned \
-                          under the old box stays cleaned. One undo step. The Japanese is left \
-                          as it was read in the old box: look with view_block or read_with, then \
-                          set_lines. Refused for a block the user drew, on a page Detect \
-                          hasn't run on, or when the box's center is on another block."
-                .to_owned(),
+            description:
+                "Move or resize a block's box around its Japanese: what read_with reads and, \
+                 outside a bubble, where the English goes. What it now covers is cleaned \
+                 in a bubble, but on art only with clean=yes; cleaning says when, as in add_block. \
+                 The Japanese stays as it was read, so check it with view_block. Refused for a block \
+                 the user drew, or when the box's center is on another block."
+                    .to_owned(),
             schema: serde_json::to_value(schema_for!(SetBlockBox)).expect("schema serializes"),
         }))
         .chain(std::iter::once(Definition {
             name: "set_reading_order",
             group: Group::PageEditing,
             kind: Kind::Change,
-            description: "Put a page's text blocks in reading order, the order Send translates \
-                          them in: give the page and every block on it (read_chapter's IDs) in \
-                          the order to read them. One undo step. Answers with the page's blocks \
-                          in their new order, each with its new number."
-                .to_owned(),
+            description:
+                "Set a page's reading order, the order Send translates in: every block on the \
+                 page, first to last."
+                    .to_owned(),
             schema: serde_json::to_value(schema_for!(SetReadingOrder)).expect("schema serializes"),
         }))
         .collect()
@@ -176,7 +171,7 @@ pub(super) async fn call(
                 cause,
             )
             .await?;
-            Ok(Invocation::changed(json!({ "result": added }))?.into())
+            Ok(Invocation::changed(json!({ "result": with_id(added)? }))?.into())
         }
         "set_block_box" => {
             let SetBlockBox {
@@ -200,7 +195,7 @@ pub(super) async fn call(
                 cause,
             )
             .await?;
-            Ok(Invocation::changed(json!({ "result": reboxed }))?.into())
+            Ok(Invocation::changed(json!({ "result": with_id(reboxed)? }))?.into())
         }
         "set_reading_order" => {
             let SetReadingOrder { page, elements } = parse(arguments)?;
@@ -232,6 +227,18 @@ pub(super) fn parse<T: for<'de> Deserialize<'de>>(arguments: JsonObject) -> Resu
 pub(super) fn entity(value: &str) -> Result<EntityId> {
     serde_json::from_value(Value::String(value.to_owned()))
         .with_context(|| format!("invalid ID {value}"))
+}
+
+/// A block's result with its ID as `id`, the name every other answer has for it. The window calls
+/// it the block's layer.
+fn with_id(result: impl serde::Serialize) -> Result<Value> {
+    let mut result = serde_json::to_value(result)?;
+    if let Some(fields) = result.as_object_mut()
+        && let Some(layer) = fields.remove("layer")
+    {
+        fields.insert("id".to_owned(), layer);
+    }
+    Ok(result)
 }
 
 #[derive(Deserialize, JsonSchema)]
@@ -295,12 +302,10 @@ struct SetLines {
 #[derive(Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 struct LineEditArgument {
-    /// The block's ID (its element ID).
     element: String,
     field: FieldArgument,
-    /// The new text. An empty English removes the line's English.
     text: String,
-    /// Why, in a few words, for the chapter's history. Left out, the call's reason is used.
+    /// Left out, the call's reason is used.
     #[serde(default)]
     reason: Option<String>,
 }

@@ -58,13 +58,15 @@ export function fontDetail(font: TagFont): string {
     .join(' ')
 }
 
+export const chapterFontsKey = ['cfmt-chapter-fonts'] as const
+
 /** The open chapter's fonts and its series', keyed by the revision as the chapter's tags are, so
  * undo and every other edit refetch them. With `fresh`, read again whenever it's shown, since the
  * series' fonts can change while the chapter's revision stays the same. */
 export function useChapterFonts({ fresh = false }: { fresh?: boolean } = {}) {
   const project = useProject().data
   return useQuery({
-    queryKey: ['cfmt-chapter-fonts', project?.name ?? null, project?.revision ?? null],
+    queryKey: [...chapterFontsKey, project?.name ?? null, project?.revision ?? null],
     queryFn: () => call(commands.getChapterFonts),
     enabled: Boolean(project),
     placeholderData: (previous) => previous,

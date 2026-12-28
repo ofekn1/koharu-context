@@ -1,15 +1,20 @@
 //! The Chapters group: the series, their glossaries and text and their chapters, opening one, and
-//! reading and looking at the open chapter and its history. `inspect_project` is upstream's; `view_page` takes upstream's
-//! place, with the original art as well as the lettered page, and each block's box drawn with its
-//! number. The history tools only read ([`cfmt::history`]): restoring stays the user's.
+//! reading and looking at the open chapter and its history. `view_page` takes upstream's place, with
+//! the original art as well as the lettered page, and each block's box drawn with its number. The
+//! history tools only read ([`cfmt::history`]): restoring stays the user's.
 
 use anyhow::{Context as _, Result, bail};
 use base64::{Engine as _, engine::general_purpose::STANDARD};
-use cfmt::{agent, history};
+use cfmt::{
+    agent,
+    cast_edit::{self, CharacterEdit, TermEdit},
+    history,
+    series::{Category, Gender},
+};
 use image::RgbaImage;
-use koharu_agent::{Host as _, Invocation, ToolCall};
+use koharu_agent::Invocation;
 use koharu_desktop::Desktop;
-use koharu_scene::{EntityId, Revision, Snapshot};
+use koharu_scene::{Cause, EntityId, Revision, Snapshot};
 use rmcp::model::JsonObject;
 use schemars::{JsonSchema, schema_for};
 use serde::Deserialize;
@@ -20,11 +25,10 @@ use tauri_runtime_cef::CefRuntime;
 use super::{
     Definition, Group, Kind, Outcome,
     editing::{entity, parse},
+    fonts, ids,
 };
 use crate::commands::{
-    ChannelExt as _,
-    agent::host::KoharuHost,
-    chapter,
+    ChannelExt as _, chapter,
     lifecycle::SeriesChannel,
     output,
     project::{CurrentProject, Project},
@@ -36,132 +40,96 @@ const PICTURE: u32 = 1024;
 
 pub(super) fn definitions() -> Vec<Definition> {
     vec![
-        definition::<NoArguments>(
+        definition::<ListSeries>(
             "list_series",
             Kind::Read,
-            "Every series in Koharu, with its chapters and where each stands: its step, pages, \
-             text blocks (lines), how many are reviewed, the lines Send sends (send_lines) and \
-             how many of those are done (done_lines): written by a Send run, the user or an agent.",
+            "Every series, or the one asked for, with its chapters and where each stands: its \
+             step, pages, text blocks (lines), how many are reviewed, the lines Send sends \
+             (send_lines) and how many of those are done (done_lines).",
         ),
         definition::<ReadGlossary>(
             "read_glossary",
             Kind::Read,
-            "A series' Characters & Terms: each character's ID (what speaker tags hold), Japanese \
-             names, reading, gender, English and note, each term's Japanese, English and note, and \
-             the series' summary, synopsis (the window's Personal notes), notes (its Translation \
-             notes) and style (set_series_text sets them). The \
-             English is the one Send uses in every chapter. For the open chapter's series, each \
-             entry also gives the lines it comes up in, by Send's match. The characters and \
-             terms are read-only: the user edits them themselves.",
+            "A series' characters and terms, each with its ID, Japanese, the English Send uses \
+             and its note, and the series' summary, synopsis, notes, style and fonts. Entries of \
+             the open chapter's series also give how many of its lines they come up in.",
+        ),
+        definition::<SetGlossary>(
+            "set_glossary",
+            Kind::Series,
+            "Add characters and terms to a series and change the ones there, many in one call, \
+             saved at once with a backup. An ID the series has changes that entry, in the fields \
+             given only: one left out stays, an empty text clears it, a japanese list replaces \
+             the whole list. A new ID adds an entry and needs its japanese. Change an English or \
+             note already there only when the user asked or agreed. Can't delete or rename. A bad \
+             entry is refused and the rest is saved, so send only the refused ones again. Answers \
+             with the IDs added, each field changed with what it was before, and what was \
+             refused.",
         ),
         definition::<SetSeriesText>(
             "set_series_text",
-            Kind::Change,
-            "Set a series' summary, synopsis, notes or style rules, any of them in one call, as the \
-             series home saves them: the old series.json is backed up first and the series home \
-             shows the change at once. A text left out stays as it is; an empty one clears it. \
-             The window calls notes Translation notes and synopsis Personal notes. With the \
-             series' switch on, every Send gets the summary, notes and style rules; the synopsis \
-             is the user's own and never sent. Answers with the series' text as saved.",
+            Kind::Series,
+            "Set a series' summary, synopsis, notes or style, saved at once with a backup. A text \
+             left out stays as it is; an empty one clears it.",
         ),
         definition::<SendWarnings>(
             "read_send_warnings",
             Kind::Read,
-            "What Koharu's Send panel warns the user about for a chapter, before a Send: the open \
-             chapter, or another given by series and chapter, read from its saved project \
-             without opening it: no_japanese (lines OCR read nothing for, so Send leaves them \
-             out and Write writes nothing to them until OCR runs on their page, by \
-             read_chapter's page label, block number and ID), names_without_english \
-             (characters and terms that come up in the chapter with no \
-             English chosen, so Send would guess), names_not_in_glossary (words that look like a \
-             name or term but match no entry, each with the honorific it came before and the \
-             lines it's on by read_chapter's page label, block number and ID), unreviewed (lines \
-             the user hasn't reviewed), flagged (the flags raised for the user, counted by \
-             check; read_chapter's 'flagged' has each line's), and whos_who_off (lines whose \
-             speaker tags won't be sent because the switch is off). Read-only: choosing a \
-             name's English, answering the name scan and reviewing stay the user's.",
+            "What the Send panel warns about for a chapter, the open one or another: empty \
+             (lines OCR read nothing for, which Send skips), names_without_english (entries that \
+             come up with no English, so Send would guess), names_not_in_glossary (words that \
+             look like a name but match no entry), unreviewed, flagged (counts by check) and \
+             whos_who_off (lines whose speaker tags won't be sent).",
         ),
         definition::<OpenChapter>(
             "open_chapter",
             Kind::Opens,
-            "Open a series' chapter in Koharu's window, closing the one that's open, as the series \
-             home does. The user sees it too. Answers with its pages: ID, label and size in page pixels.",
+            "Open a chapter in Koharu's window, in place of the one the user has open. Answers \
+             with its pages: ID, label and size.",
         ),
         definition::<ReadChapter>(
             "read_chapter",
             Kind::Read,
-            "A chapter's text blocks in reading order, the order Send translates them in: the \
-             open chapter, or another given by series and chapter (from list_series), read from \
-             its saved project without opening it, so the window keeps showing what it shows. \
-             per page its ID, label and size, and per block its number on the page, ID, type, \
-             Japanese, English, who wrote each, its tags, reviewed, flags (Koharu's own doubts), \
-             flagged (the flags raised for the user, such as flag_lines', each with its check and \
-             note) and box in page pixels (x, y, width, height): where Detect found the \
-             Japanese, not where the English is lettered. Give pages to read only those: a whole chapter \
-             (50–70k characters) is often more than one tool result holds, so read a few pages \
-             at a time.",
+            "A chapter's text blocks in reading order, the open chapter's or another's without \
+             opening it. A block gives its number on the page, ID, Japanese, English, tags, flags \
+             (Koharu's doubts) and flagged (flags raised for the user). The usual is left out: a \
+             block with no type is dialogue, Japanese with no japanese_by is OCR's, and English \
+             with no english_by is Send's. Read a long chapter some pages at a time.",
         ),
         definition::<FindText>(
             "find_text",
             Kind::Read,
-            "Search a series' chapters for a word or phrase in the Japanese or the English (the \
-             English without regard to case), to keep a name's or term's English the same across \
-             chapters. Lists each match by chapter, page label and ID, read_chapter's block \
-             number and ID, with the line's Japanese and English, in chapter order, at most \
-             200; 'total' counts them all. Reads each chapter's saved project (the open \
-             chapter as the window holds it) and opens none. Writes nothing.",
+            "Search a series' chapters for a word or phrase in the Japanese or the English, \
+             without opening any. Lists at most 200 matching lines in chapter order; 'total' \
+             counts them all.",
         ),
         definition::<ViewPage>(
             "view_page",
             Kind::Read,
-            "Look at one page: art 'lettered' (the default) shows it as Koharu letters it, \
-             'original' the raw art. boxes=true draws each block's box with its read_chapter number. \
-             region (x, y, width, height in page pixels, as read_chapter's box) shows only that \
-             part of the page, enlarged: use it to read small text or look at a line break up \
-             close, such as a block's box with some room around it. The picture is 1024 px on \
-             its longer side, the whole page shrunk to fit or a region enlarged to; the answer \
-             gives the page's size in page pixels, the region shown (clipped to the page) and \
-             the picture's scale, picture pixels per page pixel.",
+            "Look at a page, as Koharu letters it or its original art, 1024 px on the longer \
+             side. region shows only a part, enlarged: use it for small text or line breaks.",
         ),
         definition::<ViewBlock>(
             "view_block",
             Kind::Read,
-            "One block's box cut from the original art at full size, with a 24 px margin: what \
-             OCR read. Use it to check a block's Japanese.",
+            "A block's box cut from the original art at full size: what OCR read. Use it to check \
+             a block's Japanese.",
         ),
         definition::<ChapterHistory>(
             "chapter_history",
             Kind::Read,
-            "The open chapter's history, newest first: who changed it (user by hand in the \
-             window, koharu for a stage the user ran such as Run or a Read box's OCR, or an agent), \
-             the action, the reason given, and for a run how it ended (finished, stopped, \
-             failed). A run's or tool call's commits are one entry. Each entry gives the revisions \
-             it goes from and to, the pages it touched, each block's field change (japanese, \
-             english, type, speaker, reviewed and so on) as before and after, by read_chapter's \
-             page and block numbers, and counts of everything else, such as 'blocks added' or \
-             'inpaint'. An entry lists its first 12 block changes and counts the rest. 'head' is \
-             the chapter's revision now.",
+            "The open chapter's history, newest first: who made each change (user, koharu for a \
+             stage the user ran, agent), why, the revisions it goes from and to, and each block's \
+             fields before and after, by page and block number. 'head' is the revision now.",
         ),
         definition::<ChangesSince>(
             "changes_since",
             Kind::Read,
-            "Every block's net change from a revision to now, by read_chapter's page and block \
-             numbers, with who wrote each text now, and how many history entries the user and agents \
-             made in between. Give it the revision from your last visit to see what the user changed \
-             since; 'head' is the revision to remember for the next one.",
+            "Each block's net change from a revision to now, with who wrote each text, to see \
+             what the user changed since your last visit. 'head' is the revision to remember for \
+             the next one.",
         ),
     ]
-    .into_iter()
-    .chain(std::iter::once(Definition {
-        name: "inspect_project",
-        group: Group::Chapters,
-        kind: Kind::Read,
-        description: "The whole open project's state as upstream Koharu sees it, typography and \
-                      configuration included. Large: prefer read_chapter."
-            .to_owned(),
-        schema: serde_json::to_value(schema_for!(NoArguments)).expect("schema serializes"),
-    }))
-    .collect()
 }
 
 fn definition<T: JsonSchema>(name: &'static str, kind: Kind, description: &str) -> Definition {
@@ -175,12 +143,107 @@ fn definition<T: JsonSchema>(name: &'static str, kind: Kind, description: &str) 
 }
 
 #[derive(Deserialize, JsonSchema)]
-struct NoArguments {}
+struct ListSeries {
+    /// Only this series: its ID or part of its title.
+    series: Option<String>,
+}
 
 #[derive(Deserialize, JsonSchema)]
 struct ReadGlossary {
     /// The series' ID, from list_series; left out for the open chapter's series.
     series: Option<String>,
+}
+
+#[derive(Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+struct SetGlossary {
+    /// The series' ID, from list_series.
+    series: String,
+    #[serde(default)]
+    characters: Vec<SetCharacter>,
+    #[serde(default)]
+    terms: Vec<SetTerm>,
+}
+
+// An unknown field is refused, not dropped, so a misspelt one can't look saved.
+#[derive(Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+struct SetCharacter {
+    /// Short, lowercase, from the English, such as tomo; speaker tags hold it.
+    id: String,
+    /// Every way the lines write the name, one per item.
+    japanese: Option<Vec<String>>,
+    /// The name in kana.
+    reading: Option<String>,
+    gender: Option<GenderArgument>,
+    /// The one spelling Send uses.
+    english: Option<String>,
+    /// What a translator needs: who they are, how they talk, what others call them.
+    note: Option<String>,
+    /// Send with every chapter, even where the name doesn't come up.
+    always_send: Option<bool>,
+}
+
+#[derive(Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+struct SetTerm {
+    /// Short, lowercase, from the English, such as magic-tower.
+    id: String,
+    /// Every way the lines write it, one per item.
+    japanese: Option<Vec<String>>,
+    /// For sorting in the window; Send never gets it.
+    category: Option<CategoryArgument>,
+    /// The one translation Send uses.
+    english: Option<String>,
+    note: Option<String>,
+    /// Send with every chapter, even where it doesn't come up.
+    always_send: Option<bool>,
+}
+
+/// `Gender`, as the schema shows it.
+#[derive(Clone, Copy, Deserialize, JsonSchema)]
+#[serde(rename_all = "snake_case")]
+enum GenderArgument {
+    Male,
+    Female,
+    Nonbinary,
+    Unknown,
+}
+
+impl From<GenderArgument> for Gender {
+    fn from(gender: GenderArgument) -> Self {
+        match gender {
+            GenderArgument::Male => Self::Male,
+            GenderArgument::Female => Self::Female,
+            GenderArgument::Nonbinary => Self::Nonbinary,
+            GenderArgument::Unknown => Self::Unknown,
+        }
+    }
+}
+
+/// `Category`, as the schema shows it.
+#[derive(Clone, Copy, Deserialize, JsonSchema)]
+#[serde(rename_all = "snake_case")]
+enum CategoryArgument {
+    SkillOrSpell,
+    Place,
+    Item,
+    TitleOrRank,
+    Organization,
+    Other,
+}
+
+impl From<CategoryArgument> for Category {
+    fn from(category: CategoryArgument) -> Self {
+        match category {
+            CategoryArgument::SkillOrSpell => Self::SkillOrSpell,
+            CategoryArgument::Place => Self::Place,
+            CategoryArgument::Item => Self::Item,
+            CategoryArgument::TitleOrRank => Self::TitleOrRank,
+            CategoryArgument::Organization => Self::Organization,
+            CategoryArgument::Other => Self::Other,
+        }
+    }
 }
 
 #[derive(Deserialize, JsonSchema)]
@@ -212,9 +275,12 @@ struct ReadChapter {
     series: Option<String>,
     /// The chapter's ID, from list_series; left out for the open chapter.
     chapter: Option<String>,
-    /// Page IDs to read; empty or left out for every page.
+    /// Page IDs, labels or numbers, such as 1; empty or left out for every page.
     #[serde(default)]
     pages: Vec<String>,
+    /// Give each block's box too.
+    #[serde(default)]
+    boxes: bool,
 }
 
 #[derive(Deserialize, JsonSchema)]
@@ -301,16 +367,23 @@ struct ChangesSince {
 
 pub(super) async fn call(
     handle: &AppHandle<CefRuntime>,
-    host: &KoharuHost,
     name: &str,
     arguments: JsonObject,
+    cause: &Cause,
 ) -> Result<Outcome> {
     let invocation = match name {
-        "list_series" => list_series(handle).await?,
+        "list_fonts" | "set_series_fonts" | "apply_series_fonts" => {
+            fonts::call(handle, name, arguments, cause).await?
+        }
+        "list_series" => {
+            let ListSeries { series } = parse(arguments)?;
+            list_series(handle, series).await?
+        }
         "read_glossary" => {
             let ReadGlossary { series } = parse(arguments)?;
             read_glossary(handle, series).await?
         }
+        "set_glossary" => set_glossary(handle, parse(arguments)?)?,
         "set_series_text" => set_series_text(handle, parse(arguments)?)?,
         "read_send_warnings" => {
             let SendWarnings { series, chapter } = parse(arguments)?;
@@ -355,11 +428,8 @@ pub(super) async fn call(
                 series,
                 chapter,
                 pages,
+                boxes,
             } = parse(arguments)?;
-            let pages = pages
-                .iter()
-                .map(|page| entity(page))
-                .collect::<Result<Vec<_>>>()?;
             if series.is_none() && chapter.is_none() {
                 // The open chapter, which needn't be a series': a project opened on its own reads too.
                 let (snapshot, id) = {
@@ -373,7 +443,7 @@ pub(super) async fn call(
                     "series": series,
                     "chapter": chapter,
                     "revision": snapshot.revision(),
-                    "pages": agent::read(&snapshot, &pages)?,
+                    "pages": read_pages(&snapshot, pages, boxes)?,
                 }))?
             } else {
                 let read =
@@ -383,7 +453,7 @@ pub(super) async fn call(
                     "series": read.series.series,
                     "chapter": read.chapter,
                     "revision": read.snapshot.revision(),
-                    "pages": agent::read(&read.snapshot, &pages)?,
+                    "pages": read_pages(&read.snapshot, pages, boxes)?,
                 }))?
             }
         }
@@ -430,19 +500,28 @@ pub(super) async fn call(
             let ViewBlock { element } = parse(arguments)?;
             view_block(handle, entity(&element)?).await?
         }
-        _ => {
-            host.invoke(
-                ToolCall {
-                    call_id: uuid::Uuid::new_v4().to_string(),
-                    name: name.to_owned(),
-                    arguments: Value::Object(arguments).to_string(),
-                },
-                &koharu_agent::Control::default(),
-            )
-            .await?
-        }
+        _ => bail!("Koharu has no tool {name}"),
     };
     Ok(invocation.into())
+}
+
+/// `pages` of the chapter in `snapshot`, open or not, or every page with none given.
+fn read_pages(
+    snapshot: &Snapshot,
+    pages: Vec<String>,
+    boxes: bool,
+) -> Result<Vec<agent::ReadPage>> {
+    let mut given = json!({ "pages": pages });
+    ids::expand(&mut given, Some(snapshot))?;
+    let pages = serde_json::from_value::<Vec<EntityId>>(given["pages"].take())
+        .context("a page's ID isn't one read_chapter gives")?;
+    let mut read = agent::read(snapshot, &pages)?;
+    if !boxes {
+        for line in read.iter_mut().flat_map(|page| &mut page.lines) {
+            line.r#box = None;
+        }
+    }
+    Ok(read)
 }
 
 /// A history answer without its empty fields (no reason, no undoes, a single commit), so a long
@@ -482,42 +561,32 @@ async fn find_text(
     text: &str,
 ) -> Result<Invocation> {
     let mut found = Found::new(text)?;
-    // Taken once: the open chapter is read as the window holds it, the others from disk.
-    let open = chapter::open_snapshot(&handle.state::<CurrentProject>()).await;
-    let open_chapter = open.as_ref().and_then(|(_, of)| of.as_ref());
+    let project = handle.state::<CurrentProject>();
     let series = match series {
         Some(series) => series,
-        None => open_chapter
-            .map(|(series, _)| series.clone())
+        None => chapter::open_snapshot(&project)
+            .await
+            .and_then(|(_, of)| of)
+            .map(|(series, _)| series)
             .context("no chapter of a series is open: give a series")?,
     };
     let library = series::library()?;
     let loaded = library.load(&series)?;
     for entry in in_chapter_order(&loaded.chapters) {
-        let is_open = open_chapter.is_some_and(|(open_series, open_chapter)| {
-            *open_series == series && *open_chapter == entry.id
-        });
-        let pages = match &open {
-            Some((snapshot, _)) if is_open => agent::read(snapshot, &[]),
-            _ => {
-                let path = match library.project_path(&loaded, entry) {
-                    Ok(path) => path,
-                    Err(error) => {
-                        found.chapter(&entry.id, Err(error));
-                        continue;
-                    }
-                };
-                // No pages yet: nothing to find.
-                if !path.is_dir() {
-                    continue;
-                }
-                match koharu_scene::Session::open(&path).await {
-                    Ok(saved) => agent::read(&saved.snapshot(), &[]),
-                    Err(error) => Err(anyhow::Error::from(error)
-                        .context(format!("failed to open {}", path.display()))),
-                }
+        let path = match library.project_path(&loaded, entry) {
+            Ok(path) => path,
+            Err(error) => {
+                found.chapter(&entry.id, Err(error));
+                continue;
             }
         };
+        // No pages yet: nothing to find.
+        if !path.is_dir() {
+            continue;
+        }
+        let pages = chapter::saved_or_open(&project, &series, &entry.id, &path)
+            .await
+            .and_then(|(snapshot, _saved)| agent::read(&snapshot, &[]));
         found.chapter(&entry.id, pages);
     }
     Invocation::read(found.answer(&series))
@@ -608,9 +677,24 @@ async fn snapshot(handle: &AppHandle<CefRuntime>) -> Result<Snapshot> {
     Ok(current.as_ref().context("no chapter is open")?.snapshot())
 }
 
-async fn list_series(handle: &AppHandle<CefRuntime>) -> Result<Invocation> {
+/// Whether a series is the one `wanted` names, by its ID or part of its title, in any case.
+fn is_named(id: &str, title: &str, wanted: &str) -> bool {
+    let wanted = wanted.trim().to_lowercase();
+    id.to_lowercase() == wanted || title.to_lowercase().contains(&wanted)
+}
+
+async fn list_series(handle: &AppHandle<CefRuntime>, wanted: Option<String>) -> Result<Invocation> {
+    let mut summaries = series::list_series().await.map_err(error)?;
+    if let Some(wanted) = wanted {
+        let ids = summaries.iter().map(|summary| summary.id.clone());
+        let ids = ids.collect::<Vec<_>>().join(", ");
+        summaries.retain(|summary| is_named(&summary.id, &summary.title, &wanted));
+        if summaries.is_empty() {
+            bail!("no series is called {wanted}: the series are {ids}");
+        }
+    }
     let mut listed = Vec::new();
-    for summary in series::list_series().await.map_err(error)? {
+    for summary in summaries {
         if let Some(problem) = summary.error {
             listed.push(json!({ "id": summary.id, "error": problem }));
             continue;
@@ -660,6 +744,83 @@ async fn read_glossary(handle: &AppHandle<CefRuntime>, id: Option<String>) -> Re
     ))?)
 }
 
+/// Saved as the window saves the cast, with the old file backed up. A call that changes nothing
+/// saves nothing.
+fn set_glossary(handle: &AppHandle<CefRuntime>, given: SetGlossary) -> Result<Invocation> {
+    let SetGlossary {
+        series: id,
+        characters,
+        terms,
+    } = given;
+    if characters.is_empty() && terms.is_empty() {
+        bail!("give at least one character or term");
+    }
+    let library = series::library()?;
+    let applied = cast_edit::apply(
+        &library.load(&id)?,
+        characters
+            .into_iter()
+            .map(|entry| CharacterEdit {
+                id: entry.id,
+                japanese: entry.japanese,
+                reading: entry.reading,
+                gender: entry.gender.map(Into::into),
+                english: entry.english,
+                note: entry.note,
+                always_send: entry.always_send,
+            })
+            .collect(),
+        terms
+            .into_iter()
+            .map(|entry| TermEdit {
+                id: entry.id,
+                japanese: entry.japanese,
+                category: entry.category.map(Into::into),
+                english: entry.english,
+                note: entry.note,
+                always_send: entry.always_send,
+            })
+            .collect(),
+    );
+    if applied.changes.is_empty() {
+        if !applied.refused.is_empty() {
+            bail!(
+                "nothing was saved: {}",
+                applied
+                    .refused
+                    .iter()
+                    .map(|refused| format!("{:?}: {}", refused.id, refused.why))
+                    .collect::<Vec<_>>()
+                    .join("; ")
+            );
+        }
+    } else {
+        library.save(&applied.series)?;
+        handle.state::<SeriesChannel>().channel.publish(id);
+    }
+    Invocation::changed(json!({
+        "added": applied
+            .changes
+            .iter()
+            .filter(|change| change.field.is_none())
+            .map(|change| &change.id)
+            .collect::<Vec<_>>(),
+        "changed": applied
+            .changes
+            .iter()
+            .filter(|change| change.field.is_some())
+            .map(|change| json!({
+                "id": change.id,
+                "field": change.field,
+                "before": change.before,
+            }))
+            .collect::<Vec<_>>(),
+        "refused": applied.refused,
+        "characters": applied.series.characters.len(),
+        "terms": applied.series.terms.len(),
+    }))
+}
+
 /// Through the series home's own save, `save_series_notes`'s, which backs up the old file.
 fn set_series_text(handle: &AppHandle<CefRuntime>, text: SetSeriesText) -> Result<Invocation> {
     let SetSeriesText {
@@ -675,28 +836,25 @@ fn set_series_text(handle: &AppHandle<CefRuntime>, text: SetSeriesText) -> Resul
     {
         bail!("give at least one of summary, synopsis, notes and style");
     }
-    let saved = series::library()?.update(&id, |saved| {
-        for (field, text) in [
-            (&mut saved.summary, summary),
-            (&mut saved.synopsis, synopsis),
-            (&mut saved.notes, notes),
-            (&mut saved.style, style),
+    let mut changed = Vec::new();
+    series::library()?.update(&id, |saved| {
+        for (name, field, text) in [
+            ("summary", &mut saved.summary, summary),
+            ("synopsis", &mut saved.synopsis, synopsis),
+            ("notes", &mut saved.notes, notes),
+            ("style", &mut saved.style, style),
         ] {
-            if let Some(text) = text {
-                *field = series::clean(Some(text));
+            let Some(text) = text else { continue };
+            let text = series::clean(Some(text));
+            if *field != text {
+                changed.push(json!({ "field": name, "before": field }));
+                *field = text;
             }
         }
         Ok(())
     })?;
     handle.state::<SeriesChannel>().channel.publish(id);
-    let glossary = agent::glossary(&saved, None);
-    Invocation::changed(json!({
-        "series": glossary.series,
-        "summary": glossary.summary,
-        "synopsis": glossary.synopsis,
-        "notes": glossary.notes,
-        "style": glossary.style,
-    }))
+    Invocation::changed(json!({ "changed": changed }))
 }
 
 fn error(error: crate::commands::Error) -> anyhow::Error {
@@ -794,7 +952,29 @@ mod tests {
     use koharu_scene::EntityId;
     use serde_json::json;
 
-    use super::{Found, MOST_MATCHES, compact, in_chapter_order};
+    use super::{Found, MOST_MATCHES, SetGlossary, compact, in_chapter_order, is_named, parse};
+
+    #[test]
+    fn a_series_is_found_by_its_id_or_part_of_its_title() {
+        let named = |wanted| is_named("old-tower", "The Tower of Old: A Tale", wanted);
+        for wanted in ["old-tower", "Old-Tower", "tower of old", " The Tower "] {
+            assert!(named(wanted), "{wanted}");
+        }
+        assert!(!named("old-tow"));
+        assert!(!named("castle"));
+    }
+
+    #[test]
+    fn a_misspelt_glossary_field_is_refused_rather_than_dropped() {
+        let given = |field: &str| {
+            json!({ "series": "test", "terms": [{ "id": "tower", field: "place" }] })
+                .as_object()
+                .unwrap()
+                .clone()
+        };
+        assert!(parse::<SetGlossary>(given("category")).is_ok());
+        assert!(parse::<SetGlossary>(given("kind")).is_err());
+    }
 
     fn page(lines: &[(&str, Option<&str>)]) -> ReadPage {
         ReadPage {

@@ -193,6 +193,7 @@
     "opacity": "Opacity",
     "placement": "Placement",
     "resetAutoFit": "Reset to auto fit",
+    "resizeType": "Resize the type section",
     "selectPage": "Select a page to inspect its layers.",
     "size": "Size",
     "source": "Source text",
@@ -348,15 +349,24 @@
     "openrouter": "Models routed through OpenRouter."
   },
   "reader": {
+    "clearNote": "Clear note",
     "coverAlone": "Cover alone",
     "edit": "Edit",
+    "editNote": "Edit",
     "ltr": "Left to right",
     "mode": "Read or edit",
     "next": "Next page",
     "noPages": "No pages",
+    "note": "Note on this line",
+    "noteKeys": "Enter saves · Esc closes",
+    "noteOn": "Note: {{note}}",
+    "notePlaceholder": "Look at this line",
+    "original": "Original page",
+    "originalKey": "Original page (hold, in Read)",
     "previous": "Previous page",
     "read": "Read",
-    "rtl": "Right to left"
+    "rtl": "Right to left",
+    "saveNote": "Save"
   },
   "resources": {
     "cpu": "CPU",
@@ -375,6 +385,9 @@
       "interface": "Interface",
       "language": "Language",
       "theme": "Theme",
+      "resetSizes": "Reset sizes",
+      "sizes": "Panel and column sizes",
+      "sizesDescription": "The series list, the columns of Characters & Terms and the editor's panels, as you dragged them.",
       "themeDescription": "System follows the operating-system setting.",
       "themes": {
         "dark": "Dark",

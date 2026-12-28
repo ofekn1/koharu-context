@@ -4,6 +4,7 @@ import userEvent from '@testing-library/user-event'
 import { describe, expect, it, vi } from 'vitest'
 
 import { useChapterView } from '@/components/chapter/api'
+import { sendChapter, useSendState } from '@/components/chapter/send'
 import { SendPanel } from '@/components/chapter/SendPanel'
 import { whosWho } from '@/components/chapter/TagFields'
 import { FeaturePreferences } from '@/components/preferences/FeaturePreferences'
@@ -16,27 +17,40 @@ import {
   type ProjectInfo,
   type SendModel,
 } from '@koharu/bridge/protocol'
+import { toast } from '@koharu/ui/components/toast'
 
 const project = { name: 'chapter', revision: 1, active_page: 'page-1' } as unknown as ProjectInfo
 const model = { source: 'open_router', model: 'a/model', effort: null } as const
 
-const send = {
+const send: ChapterSend = {
   series: 'series',
   chapter: 'ch01',
   blocks: 10,
   sent: 9,
+  no_japanese: [],
   reviewed: 8,
   whos_who: 3,
   glossary: [
-    { id: 'aren', japanese: 'アレン', english: 'Aren', term: false, lines: 4, needed: true },
+    {
+      id: 'aren',
+      japanese: 'アレン',
+      english: 'Aren',
+      term: false,
+      lines: 4,
+      always_send: false,
+      needed: true,
+    },
   ],
   series_text: false,
   unlisted: [{ japanese: 'ガルド', honorific: null, lines: 3 }],
+  typed: 0,
+  empty: 0,
   runs: [],
   unreadable_runs: [],
   model,
   default_cap_usd: 1,
-} as unknown as ChapterSend
+  runs_folder: '',
+}
 
 const estimate: Estimate = {
   calls: 1,
@@ -81,6 +95,59 @@ describe('Send, on one screen', () => {
     expect(screen.getByText('Aren')).toBeInTheDocument()
     await userEvent.click(screen.getByRole('button', { name: /1 name not in/ }))
     expect(screen.getByText('ガルド')).toBeInTheDocument()
+  })
+
+  it('says why the last call failed beside what the Send got', () => {
+    useSendState.setState({
+      sentChapter: 'series/ch01',
+      done: {
+        run: 'send/1',
+        stage1: null,
+        stopped: null,
+        error: 'Gemini 503: high demand (after 4 tries)',
+        cost_usd: 0.01,
+        calls: 3,
+        translated: 5,
+        sent: 9,
+        glossary: 1,
+      },
+    })
+    open()
+    expect(screen.getByText(/English for 5 of 9 lines/)).toBeInTheDocument()
+    expect(screen.getByText(/The last call failed: Gemini 503: high demand/)).toBeInTheDocument()
+    useSendState.setState({ sentChapter: null, done: null })
+  })
+
+  it('says a Send ended with a failed call as an error, when its step is closed', async () => {
+    const done = {
+      run: 'send/1',
+      stage1: null,
+      stopped: null,
+      error: null,
+      cost_usd: 0.01,
+      calls: 3,
+      translated: 5,
+      sent: 9,
+      glossary: 1,
+    }
+    const add = vi.spyOn(toast, 'add').mockReturnValue('')
+    vi.spyOn(commands, 'sendChapter')
+      .mockResolvedValueOnce({ ...done, error: 'Gemini 503: high demand' })
+      .mockResolvedValueOnce({ ...done, translated: 9 })
+    useChapterView.setState({ open: 'review' })
+    await sendChapter('series/ch01', 1, model, [])
+    expect(add).toHaveBeenLastCalledWith(
+      expect.objectContaining({
+        type: 'error',
+        title: 'Send done, with a failed call',
+        description: expect.stringContaining('The last call failed: Gemini 503: high demand.'),
+      }),
+    )
+    await sendChapter('series/ch01', 1, model, [])
+    expect(add).toHaveBeenLastCalledWith(
+      expect.objectContaining({ type: 'success', title: 'Send done' }),
+    )
+    useSendState.setState({ sentChapter: null, done: null, run: null })
   })
 
   it('goes to the unreviewed lines from their warning', async () => {

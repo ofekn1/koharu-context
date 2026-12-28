@@ -34,6 +34,7 @@ const send = {
   whos_who: 0,
   glossary: [],
   series_text: false,
+  no_japanese: [],
   unlisted: [{ japanese: 'word', honorific: null, lines: 3 }],
   runs: [
     { run: 'run-2', variant: 'send', created_at: '2026-11-01T10:00:00Z', held: 0, cost_usd: 0.1 },

@@ -6,6 +6,9 @@ import { useEffect, useRef, type ReactNode } from 'react'
 import { I18nextProvider } from 'react-i18next'
 
 import { StartupView } from '@/components/app/StartupView'
+import { chapterTagsKey } from '@/components/chapter/api'
+import { chapterFontsKey } from '@/components/chapter/fonts'
+import { refreshGlossary } from '@/components/chapter/send'
 import ClientOnly from '@/components/ClientOnly'
 import { refreshSeries } from '@/components/series/api'
 import { refreshTranslationModels } from '@/lib/backend'
@@ -71,6 +74,10 @@ export function Providers({ children }: { children: ReactNode }) {
               const store = useKoharuStore.getState()
               store.selectPages(project?.active_page ? [project.active_page] : [])
               store.selectLayers([])
+              // Fork: the tags are kept by the project's name and revision, which a chapter closed
+              // and opened again still has. They also say its series, and whether that loaded, so
+              // they're read again.
+              queryClient.removeQueries({ queryKey: chapterTagsKey })
             }
             if (project) {
               void refresh(pagesKey, pageKey).catch(() => undefined)
@@ -79,8 +86,16 @@ export function Providers({ children }: { children: ReactNode }) {
               queryClient.setQueryData(pageKey, null)
             }
           }),
-          // Fork: a series an agent changed over MCP, shown at once on the series home.
-          channel<string>((series) => void refreshSeries(series).catch(() => undefined)),
+          // Fork: a series an agent changed over MCP, shown at once on the series home, and in
+          // the open chapter's Send panel, tag fields and fonts.
+          channel<string>(
+            (series) =>
+              void Promise.all([
+                refreshSeries(series),
+                refreshGlossary(),
+                refresh(chapterFontsKey),
+              ]).catch(() => undefined),
+          ),
         )
         .then((state) => {
           if (lifecycle.active) receiveStartupState(state)

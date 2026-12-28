@@ -130,7 +130,7 @@ function DownloadRate({ completed, total }: { completed: number; total: number }
     // The last three seconds' readings, which the speed is averaged over.
     let samples = [{ at: start, received }]
     // Bytes are counted as each download tells of them, since the row's own sum falls when one
-    // finishes, and a finished one is gone from the store with its last bytes.
+    // ends. A finished one has told of its last bytes by then, and a dropped one never gets them.
     const unsubscribe = useKoharuStore.subscribe(({ downloads }, previous) => {
       if (downloads === previous.downloads) return
       let gained = 0
@@ -138,10 +138,6 @@ function DownloadRate({ completed, total }: { completed: number; total: number }
         // A file that starts over is at fewer bytes than before, which isn't an arrival.
         const was = previous.downloads[String(download.id)]?.completed ?? 0
         gained += Math.max(0, download.completed - was)
-      }
-      for (const [id, was] of Object.entries(previous.downloads)) {
-        if (!(id in downloads) && was.state === 'running')
-          gained += Math.max(0, was.total - was.completed)
       }
       if (gained > 0) {
         received += gained

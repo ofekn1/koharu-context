@@ -27,9 +27,9 @@ From a first launch to an exported chapter:
 2. **Find and read the text.** A new chapter has no text yet, so Review shows *0 of 0 reviewed*. Open the chapter and run *Process → Run Detection*, then *Run OCR*. Each model downloads the first time it's used.
 3. **Review.** In the *Chapter* tab, step through the lines in *Review*. Fix what OCR misread, and add names to *Characters & Terms* as they come up. *Settings → Features* has three extras, off at first: each line's crop from the page above its Japanese, the who's who tags (who says a line, who it's said to and who it's about, which Send then includes), and Review's filter in *Properties*.
 4. **Send.** Pick a model, check the estimate, and send the chapter. Each run is kept, with every call in full.
-5. **Write** the run onto the text blocks. If a few lines came out wrong, select them and open the *Ask* tab to talk them over with a model and pick a new version.
+5. **Write** the run onto the text blocks. *Read its lines* shows the whole run first, each line beside its Japanese, with the English Koharu has now where it differs. If a few lines came out wrong, select them and open the *Ask* tab to talk them over with a model and pick a new version.
 6. **Clean and letter.** *Process → Run Inpainting* removes the Japanese from the art. The English is lettered into each block in the series' font for its kind of line; adjust fonts and boxes on the canvas, and fix any text the overflow check flags.
-7. **Export.** Back on the series home, export the chapter as a CBZ (with ComicInfo.xml) or a folder of pages.
+7. **Export.** From *File → Export*, or the chapter's row on the series home, export the chapter as a CBZ (with ComicInfo.xml) or a folder of pages.
 
 Every change goes in the chapter's history with who made it and why, and undo and redo survive a restart.
 
@@ -38,7 +38,7 @@ Every change goes in the chapter's history with who made it and why, and undo an
 **The series**
 
 - A **series home** as the start page: each series with its cover, its chapters and where each stands, export to CBZ or pages, and a backup of the whole series to one zip, with its restore.
-- **Characters & Terms**, the series' glossary, with a scan for names that aren't in it yet and CSV import and export.
+- **Characters & Terms**, the series' glossary, with a search, a scan for names that aren't in it yet, and CSV import and export.
 - **Series fonts:** in the series' *Fonts* tab, pick a font for each kind of line: dialogue, thoughts, narration, SFX, background and off-panel text. Every chapter letters in them. A chapter keeps its own copy, so changing the series' fonts never re-letters a finished chapter; in the chapter, *Apply* shows what would change first.
 - A **shared SFX glossary** for every series. A block's Japanese and English can be picked from it.
 - **The Gallery,** off until turned on in *Settings → Features*: search manga sites, start a series from one, and add its chapters as numbered chapters. See the [gallery guide](docs/gallery.md).
@@ -46,7 +46,7 @@ Every change goes in the chapter's history with who made it and why, and undo an
 **The chapter**
 
 - **The Chapter tab,** in place of Koharu's Agent tab, as three steps: *Review*, *Send* and *Write*.
-- **Send** on Claude Sonnet 5.5 through OpenRouter by default, or another OpenRouter model, a model on your own Gemini, OpenAI, Claude, Grok, DeepSeek or MiniMax key, or a model on your PC in LM Studio or Ollama. It shows an estimate and a cap before it sends, can be stopped mid-run, and keeps every run. A line that comes back with Japanese still in its English is asked for again.
+- **Send** on Claude Sonnet 5.5 through OpenRouter by default, or another OpenRouter model, a model on your own Gemini, OpenAI, Claude, Grok, DeepSeek or MiniMax key, or a model on your PC in LM Studio, Ollama or Unsloth Studio. It shows an estimate and a cap before it sends, can be stopped mid-run, and keeps every run. A line that comes back with Japanese still in its English is asked for again.
 - **Ask,** a chat about the lines you pick: ask what a line plays on or whether the tone is right, or ask for new versions, and use the one you like. With a model that reads images, it can also see the page itself.
 - **Tags** on every text block: the line's type, whether to translate it, and, once *Who's who tags* is on in *Settings → Features*, who says it, who it's said to and who it's about.
 - **Text tools** in the File menu: find and replace across the chapter, and a script's export and import.
@@ -54,7 +54,7 @@ Every change goes in the chapter's history with who made it and why, and undo an
 - **Cleanup that finishes the job:** *Run Inpainting* cleans whatever text is left on a page you've partly cleaned by hand with *Remove*, instead of skipping the page.
 - **Page Up and Page Down** turn the page in the editor. Change them in *Settings → Shortcuts*.
 - **Unload frees the GPU:** *Unload* beside *Run* gives the memory back, so a model in LM Studio or another app can use it.
-- **Read mode,** Koharu's reader: *Read* in the title bar shows the chapter's pages alone, as two-page spreads in a wide window, turning right to left. See the [reader guide](docs/reader.md).
+- **Read mode,** Koharu's reader: *Read* in the title bar shows the chapter's pages alone, as two-page spreads in a wide window, turning right to left. Hold `O` for the original page, and right-click a line to leave a note on it for when you're back in the editor. See the [reader guide](docs/reader.md).
 
 **History**
 
@@ -67,8 +67,8 @@ Every change goes in the chapter's history with who made it and why, and undo an
 
 **For agents (optional)**
 
-- **An MCP server,** off until turned on in Settings, *MCP server*. An agent on the same PC, such as Claude Code or a model in LM Studio, can read a series' glossary, open and read a chapter, look at a page or a part of it enlarged, tag lines, check the OCR with a second engine, flag lines for you, read the chapter's history, and unload the models to free the GPU. Its changes are its own undo steps, each with its reason in the history.
-- **Three example Claude Code skills** that use it, in [`.claude/skills`](.claude/skills): `check-ocr`, `check-translation` and `check-lettering`.
+- **An MCP server,** off until turned on in Settings, *MCP server*. An agent on the same PC, such as Claude Code or a model in LM Studio, can read a series' glossary, add and change its entries, open and read a chapter, look at a page or a part of it enlarged, tag lines, check the OCR with a second engine, flag lines for you, read the chapter's history, and unload the models to free the GPU. Its changes are its own undo steps, each with its reason in the history.
+- **Five skills** that say how to use it, in [`.claude/skills`](.claude/skills): `new-series` sets up a series' glossary, notes, style and fonts, `prep-chapter` gets a chapter ready for Send, and `check-ocr`, `check-translation` and `check-lettering` check one. The server gives them as prompts too, so they work in any app that shows MCP prompts.
 
 **Privacy**
 
@@ -78,7 +78,7 @@ Every change goes in the chapter's history with who made it and why, and undo an
 
 - **Windows only.** The release is a Windows installer. Koharu's code still builds for macOS and Linux, but the fork has only been used on Windows.
 - **The installer is unsigned,** so Windows SmartScreen warns the first time. See [Install](#install).
-- **Send needs a model:** your own API key (OpenRouter, Gemini, OpenAI, Claude, Grok, DeepSeek or MiniMax), or a model server on your PC (LM Studio or Ollama). A hosted Send is a paid call to that provider, made only when you press Send.
+- **Send needs a model:** your own API key (OpenRouter, Gemini, OpenAI, Claude, Grok, DeepSeek or MiniMax), or a model server on your PC (LM Studio, Ollama or Unsloth Studio). A hosted Send is a paid call to that provider, made only when you press Send.
 - **No auto-updater.** A new version is a new installer, run over the old one. Watch the [releases](../../releases).
 - **It stays on Koharu 0.83.5.** Koharu's later releases changed the project format; the fork takes their useful pieces one at a time, not whole.
 - **Rough parts.** `manga-ocr-ar-experimental` is experimental. The MCP server and the example skills are for people who already use agents. Expect some screens to explain less than they should.
@@ -107,7 +107,7 @@ To update, close the app and run the new installer over the old one. On the same
 Open **Settings → Providers** and either:
 
 - put in an **API key**: OpenRouter for the default model, or a Gemini, OpenAI, Claude, Grok, DeepSeek or MiniMax key under its own name; or
-- run **LM Studio's** server or **Ollama** on your PC and check its address there (`localhost` by default).
+- run **LM Studio's** server, **Ollama** or **Unsloth Studio** on your PC and check its address there. Ollama and Unsloth Studio go under *OpenAI-compatible*, which starts at Ollama's address, so Unsloth Studio needs its own put in.
 
 Send's model picker lists what each one offers, and its *Set as default* makes the model it shows, at its effort, the one Send and Ask start on. Keys are kept in Windows Credential Manager, never in a file: see [Network and keys](#network-and-keys).
 
@@ -145,7 +145,7 @@ bun install      # also installs the pinned Tauri CLI
 bun dev          # a debug build in a window
 ```
 
-The first build takes a while (about 15 minutes) and `target` grows to about 9 GB. CUDA, libtorch and llama.cpp aren't compiled: the app downloads them when it runs. A debug build uses the installed app's model store, so install the release first if you don't want models downloaded twice.
+The first build takes a while (about 15 minutes) and `target` grows to between 15 and 20 GB. CUDA, libtorch and llama.cpp aren't compiled: the app downloads them when it runs. A debug build uses the installed app's model store, so install the release first if you don't want models downloaded twice.
 
 To build the installer:
 
@@ -175,7 +175,7 @@ Nothing connects at launch, apart from the Gallery's site when it's on (below). 
 | Send on OpenRouter | `openrouter.ai` | The public model list and prices when the picker opens; your key's spend while an OpenRouter model is picked; the Send itself |
 | Send on another key | `generativelanguage.googleapis.com`, `api.openai.com`, `api.anthropic.com`, `api.x.ai`, `api.deepseek.com`, `api.minimax.io` | That provider's model list when the picker opens, only with its key set; the Send itself |
 | Koharu's own translators | the above, plus DeepL, Google Cloud Translation and Caiyun | Only if you pick one as Koharu's translator, with its key |
-| A model server on your PC | LM Studio or Ollama, at the address in Settings (`localhost` by default) | The model list when the picker opens; loads, unloads and Sends |
+| A model server on your PC | LM Studio, Ollama or Unsloth Studio, at the address in Settings (`localhost` by default) | The model list when the picker opens; loads, unloads and Sends |
 | The Gallery | the manga sites in the [gallery guide](docs/gallery.md) | Only with the Gallery on: the Gallery page's searches, lists and covers; a linked series' home, which asks its site for new chapters when it opens, at launch too if it's the series showing; the chapters you add; and a sign-in you start |
 
 On OpenRouter, Send asks only for providers that don't keep prompts for training. A Send on another provider's key follows that provider's own policy.

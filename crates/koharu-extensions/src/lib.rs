@@ -9,6 +9,7 @@
 //! (see `EXTENSIONS`). Later updates follow upstream's commits one at a time.
 
 mod comic_walker;
+mod gangan_online;
 mod gigaviewer;
 mod naver_webtoon;
 mod pixiv_comic;
@@ -29,6 +30,7 @@ use url::Url;
 pub static EXTENSIONS: &[&dyn Extension] = &[
     &pixiv_comic::PixivComic,
     &comic_walker::ComicWalker,
+    &gangan_online::GanganOnline,
     &gigaviewer::SHONEN_JUMP_PLUS,
     &gigaviewer::TONARI_NO_YOUNG_JUMP,
     &gigaviewer::COMIC_DAYS,
@@ -40,6 +42,13 @@ pub static EXTENSIONS: &[&dyn Extension] = &[
     &gigaviewer::COMIC_GARDO,
     &gigaviewer::COMIC_EARTH_STAR,
     &gigaviewer::COMIC_TRAIL,
+    &gigaviewer::ICHIJIN_PLUS,
+    &gigaviewer::FEEL_WEB,
+    &gigaviewer::COMIC_Y_OURS,
+    &gigaviewer::COMIC_OGYAAA,
+    &gigaviewer::OUR_FEEL,
+    &gigaviewer::MANGA_TIME_SQUARE,
+    &gigaviewer::SEASONS,
     &webtoons::Webtoons,
     &naver_webtoon::NaverWebtoon,
 ];

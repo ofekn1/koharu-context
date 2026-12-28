@@ -12,9 +12,11 @@ import { errorText } from '../series/format'
 import {
   loadLocal,
   loadTranslate,
+  manages,
   unloadLocal,
   unloadTranslate,
   useLocalModel,
+  useLocalServer,
   useTranslateModel,
 } from './models'
 
@@ -24,18 +26,22 @@ const HOSTS: Record<TranslateHost, string> = {
   koharu: 'in Koharu',
   lm_studio: 'in LM Studio',
   ollama: 'in Ollama',
+  unsloth: 'in Unsloth Studio',
+  open_ai_compatible: 'on the OpenAI-compatible server',
   online: 'online',
 }
 
 /** Load and Unload for the translate model picked beside Run, wherever it runs. Unload also
  * frees Koharu's Detection, OCR and Inpainting models and the agent's second OCR engine, so the GPU
- * is free for a Send on this PC. Hidden for a hosted provider while no second engine is loaded. */
+ * is free for a Send on this PC. Hidden for a hosted provider, or a server that doesn't say what it
+ * has loaded, while no second engine is loaded. */
 export function TranslateLoad({ running }: { running: boolean }) {
   const state = useTranslateModel()
   const [busy, setBusy] = useState(false)
   const data = state.data
   const second = data?.second_engine ?? null
-  if (data?.host === 'online' && second === null) return null
+  const unmanaged = data?.host === 'online' || data?.host === 'open_ai_compatible'
+  if (unmanaged && second === null) return null
   // Unload while either is loaded: an agent's engine counts, since nothing else frees it.
   const loaded = (data?.loaded ?? false) || second !== null
   const run = (action: () => Promise<unknown>) => {
@@ -52,7 +58,9 @@ export function TranslateLoad({ running }: { running: boolean }) {
         ? `Loaded ${HOSTS[data.host]}${data.context_length !== null ? `, ${tokens(data.context_length)} of context` : ''}.${engine} Unload also frees Koharu's Detection, OCR and Inpainting models.`
         : loaded
           ? `Not loaded ${HOSTS[data.host]}.${engine} Unload frees it, with Koharu's Detection, OCR and Inpainting models.`
-          : `Not loaded ${HOSTS[data.host]}. Run loads it by itself; Load does it now.`
+          : data.host === 'unsloth'
+            ? `Not loaded ${HOSTS[data.host]}. Load it before Run: Unsloth Studio doesn't load it by itself unless its Switch model by request is on.`
+            : `Not loaded ${HOSTS[data.host]}. Run loads it by itself; Load does it now.`
       : undefined
   return (
     <Button
@@ -80,6 +88,7 @@ export function TranslateLoad({ running }: { running: boolean }) {
 /** Load and Unload for the model picked for Send on this PC, with the context the chapter
  * needs. `context` is that context, from the estimate; null until it's in. */
 export function SendModelLoad({ model, context }: { model: SendModel; context: number | null }) {
+  const server = useLocalServer(model.source)
   const state = useLocalModel(model)
   const [busy, setBusy] = useState<string | null>(null)
   const [failed, setFailed] = useState<string | null>(null)
@@ -95,12 +104,22 @@ export function SendModelLoad({ model, context }: { model: SendModel; context: n
     }
   }
   const loaded = state.data?.loaded
+  const failure = state.error ?? server.error
+  const status = failure
+    ? `unknown: ${errorText(failure)}`
+    : state.data === undefined
+      ? 'asking…'
+      : state.data.loaded
+        ? `loaded${state.data.context_length !== null ? `, ${tokens(state.data.context_length)} of context` : ''}`
+        : 'not loaded'
   const loadedContext = state.data?.context_length ?? null
   const short =
     loaded && context !== null && loadedContext !== null && loadedContext < context
       ? { have: loadedContext, need: context }
       : null
-  const ollama = model.source === 'ollama'
+  // Ollama and Unsloth Studio load a model with their own context, so Load takes none.
+  const ownContext = model.source === 'ollama'
+  const kind = server.data
   const action = (label: string, disabled: boolean, act: () => Promise<unknown>) => (
     <Button
       variant='outline'
@@ -114,23 +133,30 @@ export function SendModelLoad({ model, context }: { model: SendModel; context: n
     </Button>
   )
 
+  if (kind !== undefined && !manages(kind)) {
+    return (
+      <div className='rounded-lg border border-border/80 bg-background px-3 py-2 text-[12px] leading-[17px]'>
+        {model.model}{' '}
+        <span className='text-muted-foreground'>
+          on an OpenAI-compatible server that doesn't say what it has loaded, so Koharu can't load
+          or unload it.
+        </span>
+      </div>
+    )
+  }
+
   return (
     <div className='grid gap-1.5 rounded-lg border border-border/80 bg-background px-3 py-2 text-[12px] leading-[17px]'>
       <div className='grid grid-cols-[minmax(0,1fr)_auto] items-center gap-1.5'>
-        <span className='min-w-0 truncate'>
-          {model.model}{' '}
-          <span className='text-muted-foreground'>
-            {state.error
-              ? `unknown: ${errorText(state.error)}`
-              : state.data === undefined
-                ? 'asking…'
-                : loaded
-                  ? `loaded${loadedContext !== null ? `, ${tokens(loadedContext)} of context` : ''}`
-                  : 'not loaded'}
+        {/* A long model name gives way, so the state beside it always shows. */}
+        <span className='flex min-w-0 gap-1' title={`${model.model} ${status}`}>
+          <span className='min-w-0 truncate'>{model.model}</span>
+          <span className={cn('text-muted-foreground', failure ? 'min-w-0 truncate' : 'shrink-0')}>
+            {status}
           </span>
         </span>
         <span className='flex shrink-0 gap-1'>
-          {ollama
+          {ownContext
             ? action('Load', loaded !== false, () => loadLocal(model, 0))
             : action(
                 context !== null ? `Load at ${tokens(context)}` : 'Load',
@@ -142,9 +168,11 @@ export function SendModelLoad({ model, context }: { model: SendModel; context: n
       </div>
       {short && (
         <span className='text-amber-800 dark:text-amber-200'>
-          {ollama
-            ? `Ollama loads it with ${tokens(short.have)}, short of this chapter's ${tokens(short.need)}. Set OLLAMA_CONTEXT_LENGTH and start Ollama again.`
-            : `Loaded with ${tokens(short.have)}, short of this chapter's ${tokens(short.need)}: load it again.`}
+          {kind === 'unsloth'
+            ? `Unsloth Studio loads it with ${tokens(short.have)}, short of this chapter's ${tokens(short.need)}. Raise its context in Unsloth Studio's run settings and load it again.`
+            : kind === 'ollama'
+              ? `Ollama loads it with ${tokens(short.have)}, short of this chapter's ${tokens(short.need)}. Set OLLAMA_CONTEXT_LENGTH and start Ollama again.`
+              : `Loaded with ${tokens(short.have)}, short of this chapter's ${tokens(short.need)}: load it again.`}
         </span>
       )}
       {failed && <span className='text-destructive'>{failed}</span>}

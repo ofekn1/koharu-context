@@ -737,8 +737,8 @@ fn rename_in_json(text: &str, chapter: &str) -> Result<String> {
 /// "Chapter 5" gives ch05, "Vol 2 Ch 12.5" gives ch12.5 and "第59話" gives ch59. Full-width
 /// digits, as Japanese sites write them, count as their ASCII ones, so "第８８話" gives ch88, and
 /// so do kanji numerals after 第, so "第二十八章" gives ch28. A site that splits a chapter into
-/// parts circles the part's number after it, so "第二十八章 ミリア⑩" gives ch28.10. None when the
-/// name has no number.
+/// parts circles the part's number after it, so "第二十八章 ミリア⑩" gives ch28.10, or puts it
+/// after a dash, so "第50話-1" gives ch50.1. None when the name has no number.
 pub fn chapter_id_from_name(name: &str) -> Option<String> {
     let name = name
         .chars()
@@ -755,6 +755,7 @@ pub fn chapter_id_from_name(name: &str) -> Option<String> {
     ))
     .ok()?;
     let any = regex::Regex::new(number).ok()?;
+    let dashed_part = regex::Regex::new(r"^[話章]\s*[-－−‐–]\s*([0-9]+)").ok()?;
     let (found, end) = if let Some(captures) = after_chapter.captures(&name) {
         let found = captures.get(1)?;
         (found.as_str().to_owned(), found.end())
@@ -774,10 +775,12 @@ pub fn chapter_id_from_name(name: &str) -> Option<String> {
     let whole = whole.trim_start_matches('0');
     let whole = format!("{:0>2}", if whole.is_empty() { "0" } else { whole });
     let fraction = if fraction.is_empty() {
-        name[end..]
-            .chars()
-            .find_map(circled_number)
-            .map(|part| part.to_string())
+        let rest = &name[end..];
+        dashed_part
+            .captures(rest)
+            .and_then(|captures| captures.get(1)?.as_str().parse().ok())
+            .or_else(|| rest.chars().find_map(circled_number))
+            .map(|part: u32| part.to_string())
     } else {
         Some(fraction.to_owned())
     };
@@ -1178,6 +1181,10 @@ mod tests {
             ("第百五話", Some("ch105")),
             ("第一〇二話", Some("ch102")),
             ("第3話 その②", Some("ch03.2")),
+            ("第50話-1", Some("ch50.1")),
+            ("13話-2 Example", Some("ch13.2")),
+            ("第５０話－１０", Some("ch50.10")),
+            ("第5話 2026-12", Some("ch05")),
             ("extra", None),
         ] {
             assert_eq!(chapter_id_from_name(name).as_deref(), id, "{name}");

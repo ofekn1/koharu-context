@@ -114,7 +114,7 @@ fn ask_with(open: &OpenChapter, id: Option<&str>, setup: Setup) -> Result<Ask> {
 /// hosted model isn't in that list, so its provider's own model list says. Free.
 async fn reads_images(model: &SendModel, info: &ModelInfo) -> Result<ReadsImages> {
     Ok(if model.source.local() {
-        local_server(model.source)?.reads_images(&model.model).await
+        local_server(model.source).await?.reads_images(&model.model).await
     } else if info.unpriced.is_some() {
         let listed = Translator::models()
             .await?
@@ -221,7 +221,7 @@ pub(crate) async fn ask(
                 reply!(&mut client, &info, reads)?;
             }
             source => {
-                let mut client = local_server(source)?;
+                let mut client = local_server(source).await?;
                 let info = LocalServer::model_info(&model.id());
                 let reads = client.reads_images(&model.model).await;
                 reply!(&mut client, &info, reads)?;

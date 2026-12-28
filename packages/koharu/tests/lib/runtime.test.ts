@@ -3,9 +3,10 @@ import { createElement, StrictMode } from 'react'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 
 import Providers from '@/app/providers'
+import { chapterTagsKey } from '@/components/chapter/api'
 import { call } from '@/lib/backend'
 // Fork: `projectKey` and `refresh` for the test of a fetch that lands after a close.
-import { projectKey, refresh, useProject } from '@/lib/queries'
+import { projectKey, queryClient, refresh, useProject } from '@/lib/queries'
 import { useKoharuStore } from '@/lib/store'
 import {
   commands,
@@ -212,6 +213,25 @@ describe('Tauri runtime', () => {
     await act(() => new Promise((resolve) => setTimeout(resolve, 20)))
 
     expect(screen.getByText('Closed')).toBeInTheDocument()
+    view.unmount()
+  })
+
+  // Fork: a chapter opened again has the name and revision its old tags are kept by.
+  it('drops a chapter’s tags when it closes, and keeps them through its edits', async () => {
+    vi.spyOn(commands, 'getProject').mockResolvedValue(project)
+    vi.spyOn(commands, 'getPages').mockResolvedValue([])
+    vi.spyOn(commands, 'getPage').mockResolvedValue(null)
+    const binding = vi.spyOn(commands, 'subscribe').mockResolvedValue(startupState())
+    const view = render(createElement(Providers, null, createElement(ProjectProbe)))
+    expect(await screen.findByText('Book')).toBeInTheDocument()
+    const [, , , , projectChannel] = binding.mock.calls[0]
+    const tags = [...chapterTagsKey, project.name, project.revision]
+    queryClient.setQueryData(tags, { series: null, series_error: 'bad JSON', pages: [] })
+
+    act(() => projectChannel.onmessage({ ...project, revision: 4 }))
+    expect(queryClient.getQueryData(tags)).toBeDefined()
+    act(() => projectChannel.onmessage(null))
+    expect(queryClient.getQueryData(tags)).toBeUndefined()
     view.unmount()
   })
 })

@@ -378,6 +378,17 @@ pub fn import(series: &Series, text: &str) -> Result<CastImport> {
     merged.characters = characters;
     merged.terms = terms;
     merged.validate()?;
+    let changes = changes(series, &merged);
+    Ok(CastImport {
+        characters: merged.characters,
+        terms: merged.terms,
+        changes,
+    })
+}
+
+/// Every difference `after`'s characters and terms make to `before`'s, characters first. An entry
+/// `after` no longer has isn't listed: nothing that asks takes entries out.
+pub fn changes(before: &Series, after: &Series) -> Vec<CastChange> {
     let mut changes = Vec::new();
     let mut compare = |kind, id: &str, before: Option<[String; 9]>, after: [String; 9]| {
         let Some(before) = before else {
@@ -407,8 +418,8 @@ pub fn import(series: &Series, text: &str) -> Result<CastImport> {
             }
         }
     };
-    for character in &merged.characters {
-        let before = series
+    for character in &after.characters {
+        let before = before
             .characters
             .iter()
             .find(|entry| entry.id == character.id)
@@ -420,19 +431,15 @@ pub fn import(series: &Series, text: &str) -> Result<CastImport> {
             character_cells(character),
         );
     }
-    for term in &merged.terms {
-        let before = series
+    for term in &after.terms {
+        let before = before
             .terms
             .iter()
             .find(|entry| entry.id == term.id)
             .map(term_cells);
         compare(EntryKind::Term, &term.id, before, term_cells(term));
     }
-    Ok(CastImport {
-        characters: merged.characters,
-        terms: merged.terms,
-        changes,
-    })
+    changes
 }
 
 #[cfg(test)]

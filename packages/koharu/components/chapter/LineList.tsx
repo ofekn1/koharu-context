@@ -294,7 +294,7 @@ function pick(block: Block, event: MouseEvent) {
 }
 
 /** A number in the type's colour, as on the canvas: filled, or outlined for a sound effect. */
-function Badge({ number, type }: { number: number; type: BlockType }) {
+export function Badge({ number, type }: { number: number; type: BlockType }) {
   const color = typeColor(type)
   const outlined = type === 'sfx'
   return (

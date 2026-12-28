@@ -1,66 +1,136 @@
 ---
 title: 'Keyboard shortcuts'
-description: 'Default tools, navigation gestures, selection, and undo commands.'
+description: 'Every key and pointer gesture, by where it works, and which keys you can change.'
 icon: 'keyboard'
 ---
 
 Tool and editing shortcuts apply while a project is open and an input, textarea, or editable text region is not focused.
 
-## Tools
+## Changing keys
 
-| Tool         | Key |
-| ------------ | --- |
-| Select       | `V` |
-| Text         | `T` |
-| Brush        | `B` |
-| Eraser       | `E` |
-| Color picker | `I` |
-| Remove       | `J` |
-| Pan          | `H` |
-| Fit Window   | `0` |
+**Settings → Shortcuts** changes the keys with _Yes_ under **Can change** below. Every other key is fixed.
 
-Change tool characters in **Settings → Shortcuts**.
+Click a key's box, then press the new key: a character, `Page Up`, `Page Down`, `Home`, or `End`. `Delete` or `Backspace` leaves the command without a key. Changed keys reset when Koharu restarts.
+
+<Tip>
+  Use a different key for each command. If two share one, turning the page comes first, then Fit
+  Window, then the first matching tool in toolbar order. The original page's key works only in Read
+  mode, so it can share a key with a tool.
+</Tip>
 
 The letter keys work on any keyboard layout. On a layout without Latin letters, such as Hebrew, a letter's shortcut takes the key with that letter on a US keyboard, as Windows apps do: `Ctrl+Z` is the key that types `ז`, and `B` is the key that types `נ`.
 
+## Tools
+
+| Tool         | Key | Can change |
+| ------------ | --- | ---------- |
+| Select       | `V` | Yes        |
+| Text         | `T` | Yes        |
+| Read         | `R` | Yes        |
+| Brush        | `B` | Yes        |
+| Eraser       | `E` | Yes        |
+| Color picker | `I` | Yes        |
+| Remove       | `J` | Yes        |
+| Pan          | `H` | Yes        |
+
 ## Navigation
 
-| Action                             | Gesture                                      |
-| ---------------------------------- | -------------------------------------------- |
-| Pan temporarily                    | Hold `Space` or the middle button and drag   |
-| Pan                                | Scroll; `Shift` + scroll pans horizontally   |
-| Zoom at the pointer                | `Ctrl` + scroll                              |
-| Change brush diameter              | `Alt` + scroll with Brush, Eraser, or Remove |
-| Cancel gesture and clear selection | `Escape`                                     |
-| Fit the active page                | `0` by default                               |
+| Action                                     | Gesture                                      | Can change |
+| ------------------------------------------ | -------------------------------------------- | ---------- |
+| Previous or next page                      | `Page Up` or `Page Down`                     | Yes        |
+| Previous or next page, from the page list  | `↑` or `↓` after clicking a page             | No         |
+| Fit the active page                        | `0`                                          | Yes        |
+| Pan temporarily                            | Hold `Space` or the middle button and drag   | No         |
+| Pan                                        | Scroll; `Shift` + scroll pans horizontally   | No         |
+| Zoom at the pointer                        | `Ctrl` + scroll                              | No         |
+| Change brush diameter                      | `Alt` + scroll with Brush, Eraser, or Remove | No         |
+| Cancel the gesture and clear the selection | `Escape`                                     | No         |
 
 The active tool does not change while `Space` is held. Switching away from Koharu cancels an unfinished canvas gesture.
 
 ## Editing
 
-| Action                          | Windows / Linux         | macOS                   |
-| ------------------------------- | ----------------------- | ----------------------- |
-| Undo                            | `Ctrl+Z`                | `Command+Z`             |
-| Redo                            | `Ctrl+Shift+Z`          | `Command+Shift+Z`       |
-| Select all editable page layers | `Ctrl+A`                | `Command+A`             |
-| Delete selected layers          | `Delete` or `Backspace` | `Delete` or `Backspace` |
+These keys are fixed.
 
-<Tip>
-  Use a unique character for each tool. If bindings conflict, the Fit Window key is checked first,
-  then the first matching tool in toolbar order wins. Custom bindings reset when Koharu restarts.
-</Tip>
+| Action                                         | Windows / Linux          | macOS                       |
+| ---------------------------------------------- | ------------------------ | --------------------------- |
+| Undo                                           | `Ctrl+Z`                 | `Command+Z`                 |
+| Redo                                           | `Ctrl+Shift+Z`           | `Command+Shift+Z`           |
+| Copy the selected text blocks                  | `Ctrl+C`                 | `Command+C`                 |
+| Paste them on this page or another             | `Ctrl+V`                 | `Command+V`                 |
+| Select all editable page layers                | `Ctrl+A`                 | `Command+A`                 |
+| Delete selected layers                         | `Delete` or `Backspace`  | `Delete` or `Backspace`     |
+| Add a layer to the selection, or take it out   | `Ctrl`- or `Shift`-click | `Command`- or `Shift`-click |
+| Add the layers inside a rectangle              | `Ctrl`- or `Shift`-drag  | `Command`- or `Shift`-drag  |
+| Select from one text block to another          | `Shift`-click            | `Shift`-click               |
+| Select more pages or layers in their lists     | `Ctrl`-click             | `Command`-click             |
+| Select from one page or layer to another there | `Shift`-click            | `Shift`-click               |
 
-## Reader
+On the canvas, these selections need the **Select** tool. `Shift`-click on a text block selects a range, in reading order, when another text block on the page is already selected. Otherwise it adds or removes the layer, as `Ctrl` does.
 
-In **Read** mode:
+## Chapter tab
 
-| Action                  | Keys                                                                    |
-| ----------------------- | ----------------------------------------------------------------------- |
-| Next page or spread     | `←` right to left, `→` left to right; `↓`, `Page Down`, or `Space`      |
-| Previous page or spread | `→` right to left, `←` left to right; `↑` or `Page Up`                  |
-| First or last page      | `Home` or `End`                                                         |
-| Turn with the pointer   | Click the half of the page to turn toward, or scroll down to go forward |
+With any project open, these work whether the sidebar shows **Properties**, **Chapter**, or **Ask**. They are fixed.
 
-The reader's keys are fixed; Settings → Shortcuts changes the editor's.
+| Action                                             | Keys                                       |
+| -------------------------------------------------- | ------------------------------------------ |
+| Next or previous line                              | `↓` or `↑`                                 |
+| The same, from inside a field too                  | `Alt+↓` or `Alt+↑`                         |
+| Add the next or previous line to the selection     | `Shift+Alt+↓` or `Shift+Alt+↑`             |
+| Next or previous flagged line                      | `F` or `Shift+F`                           |
+| Select from one line to another on the page        | `Shift`-click a line in **Review**         |
+| Select all of a page's lines that **Review** shows | `Shift`-click the page's row in **Review** |
+
+- The arrow keys go through the lines that **Review**'s filter shows, across pages. `Shift+Alt` stays on the page.
+- `Alt+↑` and `Alt+↓` save what you typed before they move.
+- `F` works from any filter, and goes to the kind of flag chosen under **Flagged**. If you give `F` to a tool, Fit Window, or turning the page, that command takes it.
+- After you click a page in the page list, `↑` and `↓` turn pages until you click somewhere else.
+
+## Typing in a field
+
+These keys are fixed.
+
+| Where                                  | Key           | Action                        |
+| -------------------------------------- | ------------- | ----------------------------- |
+| A line's Japanese or English in Review | `Enter`       | Save; clicking away saves too |
+|                                        | `Shift+Enter` | Start a new line              |
+|                                        | `Escape`      | Put the text back as it was   |
+| Search in Characters & Terms           | `Escape`      | Clear the search              |
+| A link to a gallery site               | `Enter`       | Look the link up              |
+
+## Read mode
+
+| Action                  | Keys                                                                                      | Can change |
+| ----------------------- | ----------------------------------------------------------------------------------------- | ---------- |
+| Next page or spread     | `←` right to left, `→` left to right; `↓`, `Page Down`, or `Space`                        | No         |
+| Previous page or spread | `→` right to left, `←` left to right; `↑` or `Page Up`                                    | No         |
+| First or last page      | `Home` or `End`                                                                           | No         |
+| Turn with the pointer   | Click the half of the page to turn toward, or scroll down to go forward and up to go back | No         |
+| Show the original page  | Hold `O`                                                                                  | Yes        |
+| Leave a note on a line  | Right-click its text                                                                      | No         |
+
+A note's box takes `Enter` to save, `Shift+Enter` for a new line, and `Escape` to close without saving. `Enter` with nothing typed saves "Look at this line". The note is a _Reader_ flag on the line, listed under **Flagged** in the Chapter tab's Review.
+
+## Ask
+
+These keys are fixed.
+
+| Action                 | Key           |
+| ---------------------- | ------------- |
+| Send the question      | `Enter`       |
+| Start a new line       | `Shift+Enter` |
+| Close the earlier asks | `Escape`      |
+
+## Dragging and resizing
+
+These keys are fixed.
+
+| Action                                                     | Key                                                 |
+| ---------------------------------------------------------- | --------------------------------------------------- |
+| Cancel dragging a page or layer to a new place in its list | `Escape`                                            |
+| Resize a panel or column                                   | Arrow keys, after `Tab` to its edge                 |
+| Drag an edge past its default size without catching there  | Hold `Alt`                                          |
+| Put a panel back to its default size                       | Double-click its edge, or `Enter` after `Tab` to it |
+| Fit a Characters & Terms column to its widest entry        | Double-click its edge, or `Enter` after `Tab` to it |
 
 Shortcuts affect the desktop interface, not the exported page.

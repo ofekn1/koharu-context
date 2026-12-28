@@ -28,6 +28,8 @@
 //! - A line's ID maps to the block's text content entity, and its page is the page's place in the
 //!   project, from 1. The lines are in Koharu's reading order: pages in order, then each page's
 //!   text layers in layer order.
+//! - A line with no Japanese isn't sent ([`ChapterBlock::goes_out`]), where the prototype sends it
+//!   empty: a model makes up English for it, and Koharu's scene refuses a translation on it.
 //! - Koharu keeps no furigana apart from the text, so a line's text is the source as Koharu holds it.
 //! - Stage 1's run reads the scene, not Koharu 0.61.2's API, and is kept before the first Send.
 
@@ -846,6 +848,8 @@ pub struct Sent {
     pub translation: Option<ChapterTranslation>,
     /// How it ended part way, said after the run's name.
     pub stopped: Option<String>,
+    /// Why the last call got no reply, when that left lines without English.
+    pub error: Option<String>,
 }
 
 /// What a running Send shares with the window: its Stop, and how many of its
@@ -944,6 +948,7 @@ pub async fn send(
                 run,
                 translation: None,
                 stopped: Some(stopped),
+                error: None,
             });
         }
         Some(Ok(out)) => out,
@@ -954,6 +959,7 @@ pub async fn send(
                 stopped: Some(format!(
                     "stopped part way: {error}. Its calls are in the run log"
                 )),
+                error: None,
             });
         }
         Some(Err(error)) => {
@@ -961,6 +967,10 @@ pub async fn send(
             return Err(error);
         }
     };
+    let error = run_log.error.take();
+    if let Some(error) = error.as_ref().filter(|_| out.is_empty()) {
+        bail!("{error}. The calls are in {run}'s run log");
+    }
     let translation = ChapterTranslation {
         variant: variant.clone(),
         series: series.to_owned(),
@@ -985,6 +995,7 @@ pub async fn send(
         run,
         translation: Some(translation),
         stopped: None,
+        error,
     })
 }
 
@@ -1113,6 +1124,23 @@ pub(crate) mod tests {
                 text: Some(text),
                 log,
             })
+        }
+    }
+
+    /// Gives its replies, then fails each call as a provider that keeps answering 503 does.
+    pub(crate) struct Down(pub(crate) Replies);
+
+    pub(crate) const BUSY: &str =
+        "Gemini 503: This model is experiencing high demand (after 4 tries)";
+
+    impl Chat for Down {
+        async fn chat(&mut self, request: ChatRequest<'_>) -> Result<ChatResult> {
+            if !self.0.0.is_empty() {
+                return self.0.chat(request).await;
+            }
+            let mut log = CallLog::new(&request, serde_json::json!({}));
+            log.error = Some(BUSY.to_owned());
+            Ok(ChatResult { text: None, log })
         }
     }
 
@@ -1372,6 +1400,36 @@ pub(crate) mod tests {
                 .is_file()
         );
         assert!(runs.of_chapter(VARIANT, "test", "ch01").unwrap().is_empty());
+    }
+
+    #[tokio::test]
+    async fn a_provider_that_is_down_fails_the_send_with_its_reason() {
+        let folder = tempfile::tempdir().unwrap();
+        let runs = Runs::new(folder.path());
+        let chapter = chapter(
+            &series(),
+            &[block(1, "トモ！", None), block(1, "はい", None)],
+        );
+        let run = async |replies: Vec<Result<String>>| {
+            send(
+                &mut Down(Replies(replies.into(), 0)),
+                &info(),
+                &SendModel::default(),
+                1.0,
+                &runs,
+                &chapter,
+                &Control::default(),
+            )
+            .await
+        };
+        let error = run(Vec::new()).await.unwrap_err().to_string();
+        assert!(error.starts_with(BUSY), "{error}");
+        assert!(error.ends_with("'s run log"), "{error}");
+        assert!(runs.of_chapter(VARIANT, "test", "ch01").unwrap().is_empty());
+
+        let some = run(vec![Ok(reply(&chapter, &["1-2"]))]).await.unwrap();
+        assert_eq!(some.error.as_deref(), Some(BUSY));
+        assert_eq!(some.translation.unwrap().translated(), 1);
     }
 
     /// Replies, but stops the run at the given call and then never answers it.

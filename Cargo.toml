@@ -84,11 +84,10 @@ zip = { version = "8.6.0", features = ["deflate"] }
 dirs = "7.0.0"
 futures = "0.3.34"
 futures-channel = "0.3.34"
-hf-hub = { git = "https://github.com/huggingface/hf-hub", branch = "main" }
 eventsource-stream = "0.2.3"
 encoding_rs = "0.8.41"
 enumflags2 = "0.7.12"
-reqwest = { version = "0.13.5", features = ["stream", "json", "form", "blocking", "multipart"] }
+reqwest = { version = "0.13.5", features = ["stream", "json", "form", "query", "blocking", "multipart", "socks"] }
 reqwest-middleware = "0.5.2"
 reqwest-retry = "0.9.1"
 secrecy = { version = "0.10.3", features = ["serde"] }
@@ -185,6 +184,10 @@ memmap2 = "0.9.11"
 
 [profile.dev]
 debug = 1
+
+# Fork: no debug info for dependencies, to keep target small.
+[profile.dev.package."*"]
+debug = false
 
 [profile.dev.package.blake3]
 opt-level = 3

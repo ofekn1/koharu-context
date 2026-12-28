@@ -115,9 +115,9 @@ export function useAsks(enabled: boolean) {
 
 /** Whether `model` reads images, and why not: the page switch is greyed out for one that doesn't.
  * Free: OpenRouter's public list, or the server on this PC. */
-export function useReadsImages(model: SendModel) {
+export function useReadsImages(model: SendModel, loaded?: boolean) {
   return useQuery({
-    queryKey: ['cfmt-reads-images', model.source, model.model],
+    queryKey: ['cfmt-reads-images', model.source, model.model, loaded ?? null],
     queryFn: () => commands.sendModelReadsImages(model),
     enabled: Boolean(model.model.trim()),
     // Not for good: a server on this PC that didn't answer may have started since.

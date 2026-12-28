@@ -2,9 +2,11 @@ import { QueryClientProvider } from '@tanstack/react-query'
 import { act, fireEvent, render, screen, waitFor } from '@testing-library/react'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 
+import { chapterTagsKey } from '@/components/chapter/api'
 import { Reader } from '@/components/editor/Reader'
-import { pagesKey, projectKey, queryClient } from '@/lib/queries'
+import { pageKey, pagesKey, projectKey, queryClient } from '@/lib/queries'
 import { useKoharuStore } from '@/lib/store'
+import { commands, type Block, type LineFlag } from '@koharu/bridge/protocol'
 
 const canvas = vi.hoisted(() => ({
   resize: vi.fn(),
@@ -62,7 +64,7 @@ function open(active: string, [width, height]: [number, number]) {
       id,
       label: id,
       size: { width: 800, height: 1200 },
-      source_asset: null,
+      source_asset: `${id}-file`,
       layer_count: 0,
     })),
   )
@@ -78,6 +80,32 @@ function open(active: string, [width, height]: [number, number]) {
       <Reader />
     </QueryClientProvider>,
   )
+}
+
+/** A chapter whose pages 2 and 3 each have one block, with `flags` on page 2's. */
+function tag(flags: LineFlag[] = []) {
+  const block = (page: string, line_flags: LineFlag[]) =>
+    ({ layer: `${page}-line`, page, flags: [], line_flags, area: [100, 100, 300, 300] }) as unknown
+  queryClient.setQueryData([...chapterTagsKey, 'Book', 1], {
+    pages: [
+      { page: 'p2', label: 'p2', blocks: [block('p2', flags) as Block] },
+      { page: 'p3', label: 'p3', blocks: [block('p3', []) as Block] },
+    ],
+  })
+}
+
+// Pages of 800 by 1200 in a window of 1600 by 1200 show at their own size: page 3 on the left half
+// and page 2 on the right.
+const fullSize = [1600, 1200] as [number, number]
+
+const field = () => screen.getByRole('textbox', { name: 'Note on this line' })
+
+async function rightClick(x: number, y: number) {
+  await waitFor(() => expect(canvas.setFacing).toHaveBeenCalled())
+  fireEvent.contextMenu(screen.getAllByRole('button', { name: 'Next page' })[0], {
+    clientX: x,
+    clientY: y,
+  })
 }
 
 function showPage(page: string) {
@@ -196,5 +224,219 @@ describe('Reader', () => {
     fireEvent.keyDown(window, { key: 'ArrowRight' })
     expect(goToPage).toHaveBeenLastCalledWith('p4')
     expect(window.localStorage.getItem('koharu.reader.direction')).toBe('ltr')
+  })
+
+  it('leaves a note on the line right-clicked, and Enter saves it', async () => {
+    tag()
+    const leave = vi.spyOn(commands, 'leaveBlockNote').mockResolvedValue(null)
+    open('p2', fullSize)
+    // Between the lines there's nothing to note.
+    await rightClick(600, 900)
+    expect(screen.queryByRole('textbox')).not.toBeInTheDocument()
+
+    await rightClick(1000, 200)
+    fireEvent.change(field(), { target: { value: 'too formal' } })
+    // A key typed in the note is the note's: no turn, no original page.
+    fireEvent.keyDown(field(), { key: 'o', code: 'KeyO' })
+    fireEvent.keyDown(field(), { key: 'ArrowLeft' })
+    fireEvent.keyDown(field(), { key: 'Enter', shiftKey: true })
+    expect(leave).not.toHaveBeenCalled()
+    fireEvent.keyDown(field(), { key: 'Enter' })
+    expect(leave.mock.calls).toEqual([['p2-line', 'too formal']])
+    await waitFor(() => expect(screen.queryByRole('textbox')).not.toBeInTheDocument())
+    expect(goToPage).not.toHaveBeenCalled()
+
+    // The facing page's line, with nothing typed.
+    await rightClick(200, 200)
+    fireEvent.keyDown(field(), { key: 'Enter' })
+    expect(leave).toHaveBeenLastCalledWith('p3-line', '')
+  })
+
+  it('saves typed words when the note closes any way but Escape', async () => {
+    tag()
+    const leave = vi.spyOn(commands, 'leaveBlockNote').mockResolvedValue(null)
+    open('p2', fullSize)
+    await rightClick(1000, 200)
+    fireEvent.change(field(), { target: { value: 'dropped' } })
+    fireEvent.keyDown(field(), { key: 'Escape' })
+    await waitFor(() => expect(screen.queryByRole('textbox')).not.toBeInTheDocument())
+    expect(leave).not.toHaveBeenCalled()
+
+    await rightClick(1000, 200)
+    fireEvent.change(field(), { target: { value: 'kept' } })
+    act(() => showPage('p4'))
+    await waitFor(() => expect(leave.mock.calls).toEqual([['p2-line', 'kept']]))
+  })
+
+  it('keeps the box and its words when the note fails to save', async () => {
+    tag()
+    const leave = vi.spyOn(commands, 'leaveBlockNote').mockRejectedValueOnce('disk full')
+    open('p2', fullSize)
+    await rightClick(1000, 200)
+    fireEvent.change(field(), { target: { value: 'too formal' } })
+    fireEvent.keyDown(field(), { key: 'Enter' })
+    await waitFor(() => expect(field()).not.toHaveAttribute('readonly'))
+    expect(field()).toHaveValue('too formal')
+    leave.mockResolvedValue(null)
+    fireEvent.keyDown(field(), { key: 'Enter' })
+    await waitFor(() => expect(screen.queryByRole('textbox')).not.toBeInTheDocument())
+    expect(leave).toHaveBeenCalledTimes(2)
+  })
+
+  /** Presses beside the box, over the page. */
+  const pressBeside = () => {
+    const beside = screen.getByTestId('reader-note-backdrop')
+    fireEvent.pointerDown(beside, { pointerType: 'mouse' })
+    fireEvent.mouseDown(beside)
+    fireEvent.pointerUp(beside, { pointerType: 'mouse' })
+    fireEvent.mouseUp(beside)
+    fireEvent.click(beside)
+  }
+
+  it('keeps the box and its words when a click beside it fails to save them', async () => {
+    tag()
+    const leave = vi.spyOn(commands, 'leaveBlockNote').mockRejectedValueOnce('disk full')
+    open('p2', fullSize)
+    await rightClick(1000, 200)
+    fireEvent.change(field(), { target: { value: 'too formal' } })
+    pressBeside()
+    await waitFor(() => expect(leave).toHaveBeenCalledTimes(1))
+    await waitFor(() => expect(field()).not.toHaveAttribute('readonly'))
+    expect(field()).toHaveValue('too formal')
+    leave.mockResolvedValue(null)
+    pressBeside()
+    await waitFor(() => expect(screen.queryByRole('textbox')).not.toBeInTheDocument())
+    expect(leave.mock.calls).toEqual([
+      ['p2-line', 'too formal'],
+      ['p2-line', 'too formal'],
+    ])
+    expect(goToPage).not.toHaveBeenCalled()
+  })
+
+  it('saves once when the page turns while a note is being saved', async () => {
+    tag()
+    let saved = () => {}
+    const leave = vi
+      .spyOn(commands, 'leaveBlockNote')
+      .mockReturnValue(new Promise((resolve) => (saved = () => resolve(null))))
+    open('p2', fullSize)
+    await rightClick(1000, 200)
+    fireEvent.change(field(), { target: { value: 'too formal' } })
+    fireEvent.keyDown(field(), { key: 'Enter' })
+    act(() => showPage('p4'))
+    await waitFor(() => expect(screen.queryByRole('textbox')).not.toBeInTheDocument())
+    await act(async () => saved())
+    expect(leave).toHaveBeenCalledTimes(1)
+  })
+
+  it('leaves the keys to an open note, wherever the focus is', async () => {
+    tag()
+    open('p2', fullSize)
+    await rightClick(1000, 200)
+    const save = screen.getByRole('button', { name: 'Save' })
+    save.focus()
+    for (const target of [save, window]) {
+      fireEvent.keyDown(target, { key: 'o', code: 'KeyO' })
+      fireEvent.keyDown(target, { key: 'ArrowLeft' })
+      fireEvent.keyDown(target, { key: 'End' })
+    }
+    expect(screen.queryByText('Original page')).not.toBeInTheDocument()
+    expect(goToPage).not.toHaveBeenCalled()
+    expect(field()).toBeInTheDocument()
+  })
+
+  it('opens no note while the original page shows', async () => {
+    tag()
+    vi.spyOn(commands, 'getOriginalPage').mockReturnValue(new Promise(() => undefined))
+    open('p2', fullSize)
+    fireEvent.keyDown(window, { key: 'o', code: 'KeyO' })
+    await rightClick(1000, 200)
+    fireEvent.keyUp(window, { key: 'o', code: 'KeyO' })
+    expect(screen.getAllByRole('button', { name: 'Next page' })).not.toHaveLength(0)
+    expect(screen.queryByRole('textbox')).not.toBeInTheDocument()
+  })
+
+  it('finds a moved line where its lettering is, on either page', async () => {
+    tag()
+    const box = [
+      { x: 500, y: 800 },
+      { x: 700, y: 800 },
+      { x: 700, y: 900 },
+      { x: 500, y: 900 },
+    ]
+    const page = (id: string) => ({
+      id,
+      label: id,
+      size: { width: 800, height: 1200 },
+      layers: [{ type: 'text', id: `${id}-line`, geometry: { points: box } }],
+      regions: [],
+    })
+    prefetchCanvasPages.mockImplementation(
+      async (pages) => pages.map((id) => ({ revision: 1, page: page(id) })) as never,
+    )
+    queryClient.setQueryData(pageKey, page('p2'))
+    const leave = vi.spyOn(commands, 'leaveBlockNote').mockResolvedValue(null)
+    open('p2', fullSize)
+    // Where the Japanese was, there's nothing now.
+    await rightClick(1000, 200)
+    expect(screen.queryByRole('textbox')).not.toBeInTheDocument()
+    for (const [x, line] of [
+      [1400, 'p2-line'],
+      [600, 'p3-line'],
+    ] as const) {
+      await rightClick(x, 850)
+      fireEvent.keyDown(field(), { key: 'Enter' })
+      await waitFor(() => expect(leave).toHaveBeenLastCalledWith(line, ''))
+      await waitFor(() => expect(screen.queryByRole('textbox')).not.toBeInTheDocument())
+    }
+  })
+
+  it('flags a noted line, whose flag opens the note again', async () => {
+    tag([
+      { check: 'agent', note: "an agent's" },
+      { check: 'reader', note: 'too formal' },
+    ])
+    open('p2', fullSize)
+    await waitFor(() => expect(canvas.setFacing).toHaveBeenCalled())
+    const flags = screen.getAllByRole('button', { name: /^Note: / })
+    expect(flags.map((flag) => flag.getAttribute('aria-label'))).toEqual(['Note: too formal'])
+    fireEvent.click(flags[0])
+    expect(field()).toHaveValue('too formal')
+    // The flag and its card give way to the box.
+    expect(screen.queryByRole('button', { name: /^Note: / })).not.toBeInTheDocument()
+  })
+
+  it('shows both pages as imported while the key is held', async () => {
+    tag([{ check: 'reader', note: 'too formal' }])
+    URL.createObjectURL = vi.fn(() => 'blob:page')
+    URL.revokeObjectURL = vi.fn()
+    const read = vi.spyOn(commands, 'getOriginalPage').mockResolvedValue([1, 2, 3])
+    open('p2', fullSize)
+    await waitFor(() => expect(canvas.setFacing).toHaveBeenCalled())
+    expect(read).not.toHaveBeenCalled()
+    const shown = () =>
+      [...document.querySelectorAll<HTMLElement>('[data-original]')].map((page) => [
+        page.dataset.original,
+        page.style.left,
+        page.style.width,
+      ])
+
+    fireEvent.keyDown(window, { key: 'o', code: 'KeyO' })
+    expect(screen.getByText('Original page')).toBeInTheDocument()
+    await waitFor(() =>
+      expect(shown()).toEqual([
+        ['p2', '800px', '800px'],
+        ['p3', '0px', '800px'],
+      ]),
+    )
+    expect(screen.queryByRole('button', { name: /^Note: / })).not.toBeInTheDocument()
+    fireEvent.keyUp(window, { key: 'O', code: 'KeyO' })
+    expect(shown()).toEqual([])
+    expect(screen.getByRole('button', { name: /^Note: / })).toBeInTheDocument()
+
+    // Another window taking the keyboard lets go too: the key's release never arrives.
+    fireEvent.keyDown(window, { key: 'o', code: 'KeyO' })
+    fireEvent.blur(window)
+    expect(screen.queryByText('Original page')).not.toBeInTheDocument()
   })
 })

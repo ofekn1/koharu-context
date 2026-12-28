@@ -159,9 +159,9 @@ export const effortName = (effort: string) => (effort === OFF ? 'off' : effort)
 
 /** Whether the picker offers Off for `model`: its source says it can stop reasoning. Free:
  * OpenRouter's public list, or the server on this PC. */
-export function useTurnsOff(model: SendModel) {
+export function useTurnsOff(model: SendModel, loaded?: boolean) {
   return useQuery({
-    queryKey: ['cfmt-send-turns-off', model.source, model.model],
+    queryKey: ['cfmt-send-turns-off', model.source, model.model, loaded ?? null],
     queryFn: () => commands.sendModelTurnsOff(model),
     enabled: Boolean(model.model.trim()),
     staleTime: Infinity,
@@ -169,7 +169,7 @@ export function useTurnsOff(model: SendModel) {
   })
 }
 
-/** On LM Studio or Ollama, on this PC. */
+/** On a server on this PC: LM Studio, or whatever answers at the OpenAI-compatible provider. */
 export const isLocal = (model: SendModel) =>
   model.source === 'lm_studio' || model.source === 'ollama'
 
@@ -233,6 +233,8 @@ type SendState = {
   run: string | null
   /** Text layers the user typed the line of and ticked, so the write replaces them. */
   overwrite: EntityId[]
+  /** The line of that run last gone to from its list of lines, where the list opens again. */
+  readTo: EntityId | null
   /** The model picked for the next Send; null until the user picks one, which means Send's own. */
   model: SendModel | null
   /** How the glossary pick differs from what comes up in the chapter, for the chapter it was made
@@ -252,9 +254,10 @@ export const useSendState = create<SendState>((set) => ({
   error: null,
   run: null,
   overwrite: [],
+  readTo: null,
   model: null,
   glossary: null,
-  setRun: (run) => set({ run, overwrite: [] }),
+  setRun: (run) => set({ run, overwrite: [], readTo: null }),
   pick: (model) => set({ model }),
   tick: (layer, on) =>
     set((state) => ({
@@ -326,13 +329,18 @@ export async function sendChapter(
   useSendState.setState({ started: Date.now(), sentChapter: chapter, done: null, error: null })
   try {
     const done = await commands.sendChapter(capUsd, model, glossary)
-    useSendState.setState({ done, run: done.stopped ? state.run : done.run, overwrite: [] })
+    useSendState.setState({
+      done,
+      run: done.stopped ? state.run : done.run,
+      overwrite: [],
+      readTo: null,
+    })
     if (done.stopped) sendEnded('error', 'Send stopped', `${done.run} ${done.stopped}.`)
     else {
       sendEnded(
-        'success',
-        'Send done',
-        `English for ${done.translated} of ${done.sent} lines. Nothing is in Koharu until Write.`,
+        done.error ? 'error' : 'success',
+        done.error ? 'Send done, with a failed call' : 'Send done',
+        `English for ${done.translated} of ${done.sent} lines. Nothing is in Koharu until Write.${done.error ? ` The last call failed: ${done.error}.` : ''}`,
       )
     }
   } catch (error) {
@@ -368,10 +376,11 @@ export async function refreshGlossary(): Promise<void> {
 
 export const STAGE1 = 'stage1'
 
+export const runKind = (run: RunSummary) => (run.variant === STAGE1 ? 'Stage 1' : 'Send')
+
 /** A run as the user reads it: "Send · 2026-10-22 13:15". */
 export function runLabel(run: RunSummary): string {
-  const kind = run.variant === STAGE1 ? 'Stage 1' : 'Send'
-  return `${kind} · ${when(Date.parse(run.created_at))}`
+  return `${runKind(run)} · ${when(Date.parse(run.created_at))}`
 }
 
 export function dollars(value: number | null | undefined, digits = 2): string {

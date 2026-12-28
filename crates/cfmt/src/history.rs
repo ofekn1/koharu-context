@@ -132,6 +132,10 @@ pub struct PageChanges {
     /// or block changes past an entry's listed ones, such as `english changes`.
     #[specta(type = BTreeMap<String, f64>)]
     pub counts: BTreeMap<String, usize>,
+    /// The page's new reading order, when it changed: the numbers its blocks had before, in the
+    /// order they're read now. Without the blocks added or removed.
+    #[specta(type = Vec<f64>)]
+    pub order: Vec<usize>,
 }
 
 #[derive(Clone, Debug, Serialize, Type)]
@@ -571,6 +575,7 @@ fn changes(before: &Read, after: &Read, commits: &[&Change]) -> Result<Changes> 
             label,
             blocks: Vec::new(),
             counts: BTreeMap::new(),
+            order: Vec::new(),
         };
         let old_lines = old.map_or(&[][..], |read| &read.lines[..]);
         let new_lines = new.map_or(&[][..], |read| &read.lines[..]);
@@ -588,6 +593,15 @@ fn changes(before: &Read, after: &Read, commits: &[&Change]) -> Result<Changes> 
                 count(&mut changes.counts, "blocks removed");
                 compare(Some(line), None, &mut changes.blocks)?;
             }
+        }
+        let order = new_lines
+            .iter()
+            .filter_map(|new| old_lines.iter().find(|old| old.id == new.id))
+            .map(|old| old.number)
+            .collect::<Vec<_>>();
+        if !order.is_sorted() {
+            count(&mut changes.counts, "reading order");
+            changes.order = order;
         }
         pages.insert(*page, changes);
     }
@@ -988,6 +1002,24 @@ mod tests {
                 )
             })
             .collect()
+    }
+
+    #[tokio::test]
+    async fn a_new_reading_order_gives_the_numbers_from_before() {
+        let mut session = Session::memory().await.unwrap();
+        let layers = chapter(&mut session, &["一", "二", "三"]).await;
+        let snapshot = session.snapshot();
+        let page = snapshot.pages().next().unwrap().id();
+        let order = [layers[2], layers[0], layers[1]];
+        let patch = agent::reading_order(&snapshot, page, &order).unwrap();
+        session
+            .commit(patch, &Cause::user("Reorder"), Step::Own)
+            .await
+            .unwrap();
+        let entry = &history(&session, None, 1, None).unwrap().entries[0];
+        let page = &entry.changes.pages[0];
+        assert_eq!(page.order, [3, 1, 2]);
+        assert_eq!(page.counts["reading order"], 1);
     }
 
     #[tokio::test]

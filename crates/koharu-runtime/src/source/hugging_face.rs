@@ -1,24 +1,11 @@
-use std::{path::PathBuf, sync::OnceLock};
+use std::path::PathBuf;
 
-use hf_hub::{HFClient, HFRepository, RepoType, repository::download::HFByteStream, split_id};
+use anyhow::Context;
+use reqwest::Url;
 
-use crate::{Store, download, network};
+use crate::{Store, download};
 
-static CLIENT: OnceLock<HFClient> = OnceLock::new();
-
-fn client() -> anyhow::Result<HFClient> {
-    if let Some(client) = CLIENT.get() {
-        return Ok(client.clone());
-    }
-    let max_retries = network::config()?.max_retries as usize;
-    let http = network::http()?;
-    let client = HFClient::builder()
-        .client(http)
-        .cache_enabled(false)
-        .retry_max_attempts(max_retries)
-        .build()?;
-    Ok(CLIENT.get_or_init(|| client).clone())
-}
+const ENDPOINT: &str = "https://huggingface.co";
 
 #[derive(Clone, Copy, Debug, Eq, Hash, PartialEq)]
 enum RepositoryKind {
@@ -61,31 +48,30 @@ impl<'a> HuggingFaceFile<'a> {
 
     #[tracing::instrument(skip_all)]
     pub async fn resolve(self) -> anyhow::Result<PathBuf> {
+        let url = self.url()?;
         Store::file(self.path(), move |stage| async move {
-            let client = client()?;
-            let (owner, name) = split_id(self.repository);
-            download::receive(self.filename, &stage, async {
-                match self.kind {
-                    RepositoryKind::Model => self.download(client.model(owner, name)).await,
-                    RepositoryKind::Dataset => self.download(client.dataset(owner, name)).await,
-                }
-            })
-            .await
+            download::fetch_as(self.filename, url.as_str(), &stage).await
         })
         .await
     }
 
-    async fn download(
-        self,
-        repository: HFRepository<impl RepoType>,
-    ) -> anyhow::Result<(Option<u64>, HFByteStream)> {
-        repository
-            .download_file_stream()
-            .filename(self.filename)
-            .revision(self.revision)
-            .send()
-            .await
-            .map_err(Into::into)
+    /// The file's plain address. Hugging Face's own client hands a file over in finished pieces of
+    /// up to 64 MB, so its progress stands still and then jumps; this way is as fast.
+    fn url(self) -> anyhow::Result<Url> {
+        let mut url = Url::parse(ENDPOINT)?;
+        {
+            let mut path = url
+                .path_segments_mut()
+                .ok()
+                .context("Hugging Face's address takes no path")?;
+            if self.kind == RepositoryKind::Dataset {
+                path.push("datasets");
+            }
+            path.extend(self.repository.split('/'))
+                .extend(["resolve", self.revision])
+                .extend(self.filename.split('/'));
+        }
+        Ok(url)
     }
 
     fn path(self) -> PathBuf {
@@ -99,5 +85,28 @@ impl<'a> HuggingFaceFile<'a> {
             .join("snapshots")
             .join(self.revision)
             .join(self.filename)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_file_has_its_plain_address() {
+        assert_eq!(
+            HuggingFaceFile::pinned("owner/name", "abc", "vae/model.safetensors")
+                .url()
+                .unwrap()
+                .as_str(),
+            "https://huggingface.co/owner/name/resolve/abc/vae/model.safetensors"
+        );
+        assert_eq!(
+            HuggingFaceFile::pinned_dataset("owner/fonts", "abc", "Some Font #1.ttf")
+                .url()
+                .unwrap()
+                .as_str(),
+            "https://huggingface.co/datasets/owner/fonts/resolve/abc/Some%20Font%20%231.ttf"
+        );
     }
 }

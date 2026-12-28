@@ -480,7 +480,7 @@ impl OpenRouter {
             {
                 Ok(response) => response,
                 Err(transport) => {
-                    error = format!("{transport}");
+                    error = unreached("OpenRouter", transport);
                     continue;
                 }
             };
@@ -540,6 +540,14 @@ fn loose(id: &str) -> String {
         .chars()
         .filter(char::is_ascii_alphanumeric)
         .collect()
+}
+
+/// Why a call got no answer at all, with the cause under it, such as a timeout.
+fn unreached(name: &str, transport: reqwest::Error) -> String {
+    format!(
+        "{name} didn't answer: {:#}",
+        anyhow::Error::from(transport.without_url())
+    )
 }
 
 fn error_message(body: &Value, text: &str) -> String {
@@ -922,7 +930,7 @@ impl Hosted {
             let response = match http.send().await {
                 Ok(response) => response,
                 Err(transport) => {
-                    error = format!("{transport}");
+                    error = unreached(name, transport);
                     continue;
                 }
             };
@@ -1084,13 +1092,50 @@ fn lines_schema(request: &ChatRequest<'_>) -> Value {
            "additionalProperties": false})
 }
 
+/// The server behind one of upstream's providers on this PC. LM Studio's provider is LM Studio;
+/// behind the OpenAI-compatible one, [`LocalServer::open_ai_compatible`] asks which answers.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Type)]
+#[serde(rename_all = "snake_case")]
+pub enum LocalKind {
+    LmStudio,
+    Ollama,
+    /// Unsloth Studio, with its own load and status API beside the OpenAI one.
+    Unsloth,
+    /// Any other OpenAI-compatible server: Send and Ask call it, but it doesn't say what it has
+    /// loaded, so Koharu can't load or unload its models.
+    OpenAiCompatible,
+}
+
+impl LocalKind {
+    /// Its name in messages.
+    pub fn name(self) -> &'static str {
+        match self {
+            Self::LmStudio => "LM Studio",
+            Self::Ollama => "Ollama",
+            Self::Unsloth => "Unsloth Studio",
+            Self::OpenAiCompatible => "the OpenAI-compatible server",
+        }
+    }
+
+    /// Whether Koharu can ask it what's loaded, and load and unload its models.
+    pub fn manages(self) -> bool {
+        self != Self::OpenAiCompatible
+    }
+}
+
+/// How long a server on this PC gets to say something about itself.
+const ANSWERS: Duration = Duration::from_secs(10);
+/// How long Unsloth Studio gets for a list it reads every model folder for.
+const SCANS_DISK: Duration = Duration::from_secs(60);
+
 /// A model on this PC behind an OpenAI-compatible server, called as OpenRouter is: the prototype's
 /// `cfmt.llm.LocalServer`. Nothing is paid, so every call costs 0. LM Studio takes
 /// a JSON schema but no JSON mode, so a call asks for an object with exactly its lines' IDs, in
 /// reading order, each a string. A chapter can take an hour on the PC, so a call never times out.
 ///
 /// It also loads and unloads its models, through the server's own API rather than the OpenAI one:
-/// LM Studio's REST API ([list], [load], [unload]) and Ollama's ([ps], [generate]).
+/// LM Studio's REST API ([list], [load], [unload]), Ollama's ([ps], [generate]) and Unsloth
+/// Studio's (`/v1/status`, `/api/models/local`, `/v1/load`, `/v1/unload`).
 ///
 /// [list]: https://lmstudio.ai/docs/developer/rest/list
 /// [load]: https://lmstudio.ai/docs/developer/rest/load
@@ -1099,8 +1144,11 @@ fn lines_schema(request: &ChatRequest<'_>) -> Value {
 /// [generate]: https://docs.ollama.com/api/generate
 pub struct LocalServer {
     http: reqwest::Client,
-    /// `lmstudio` or `ollama`: the run log's provider, and the prefix of the model's name there.
-    name: &'static str,
+    /// `lmstudio` or `ollama`: the Send source's saved name, the run log's provider, and the
+    /// prefix of the model's name there. `ollama` stands for whatever answers at the
+    /// OpenAI-compatible provider, since saved asks and runs keep it; `kind` says which that is.
+    provider: &'static str,
+    kind: LocalKind,
     chat_url: String,
     /// The server's own API, without `/v1`.
     root: String,
@@ -1117,28 +1165,60 @@ pub struct LocalModel {
 }
 
 impl LocalServer {
-    /// `base` is upstream's provider setting: LM Studio's base URL has no `/v1`, the
-    /// OpenAI-compatible one's (Ollama's) does.
-    pub fn new(name: &'static str, base: &str, key: Option<String>) -> Result<Self> {
+    fn new(
+        provider: &'static str,
+        kind: LocalKind,
+        chat_url: String,
+        root: &str,
+        key: Option<String>,
+    ) -> Result<Self> {
         let http = reqwest::Client::builder()
             .connect_timeout(Duration::from_secs(30))
             .build()?;
-        let base = base.trim_end_matches('/');
-        let (chat_url, root) = if name == "lmstudio" {
-            (format!("{base}/v1/chat/completions"), base)
-        } else {
-            (
-                format!("{base}/chat/completions"),
-                base.strip_suffix("/v1").unwrap_or(base),
-            )
-        };
         Ok(Self {
             http,
-            name,
+            provider,
+            kind,
             chat_url,
             root: root.to_owned(),
             key,
         })
+    }
+
+    /// LM Studio, at upstream's LM Studio provider's base URL, which has no `/v1`.
+    pub fn lm_studio(base: &str, key: Option<String>) -> Result<Self> {
+        let base = base.trim_end_matches('/');
+        let chat_url = format!("{base}/v1/chat/completions");
+        Self::new("lmstudio", LocalKind::LmStudio, chat_url, base, key)
+    }
+
+    /// Whatever answers at upstream's OpenAI-compatible provider, whose base URL has `/v1`. It
+    /// asks which server that is, so each is called in its own terms: Unsloth Studio answers
+    /// `/v1/status` with the provider's key, Ollama answers `/api/ps`, and anything else is a plain
+    /// OpenAI-compatible server. What they answer with tells, not that they answer: LM Studio gives
+    /// a 200 with an error for any path. The first two take chat under `/v1` only, so an address
+    /// without it, which their other calls work with, does for chat too. Errs when nothing answers
+    /// at the address.
+    pub async fn open_ai_compatible(base: &str, key: Option<String>) -> Result<Self> {
+        let base = base.trim_end_matches('/');
+        let chat_url = format!("{base}/chat/completions");
+        let root = base.strip_suffix("/v1").unwrap_or(base);
+        let mut server = Self::new("ollama", LocalKind::OpenAiCompatible, chat_url, root, key)?;
+        server.kind = if server.probe("/v1/status").await?["serving"].is_array() {
+            LocalKind::Unsloth
+        } else if server.probe("/api/ps").await?["models"].is_array() {
+            LocalKind::Ollama
+        } else {
+            LocalKind::OpenAiCompatible
+        };
+        if server.kind != LocalKind::OpenAiCompatible {
+            server.chat_url = format!("{root}/v1/chat/completions");
+        }
+        Ok(server)
+    }
+
+    pub fn kind(&self) -> LocalKind {
+        self.kind
     }
 
     /// A model on this PC costs nothing.
@@ -1158,35 +1238,50 @@ impl LocalServer {
     }
 
     /// Whether `model` reads images, as the server says: LM Studio's model list has
-    /// `capabilities.vision`, and Ollama's `/api/show` lists `vision` among its capabilities. A
-    /// server that doesn't answer leaves it unknown, which isn't an error.
+    /// `capabilities.vision`, Ollama's `/api/show` lists `vision` among its capabilities, and
+    /// Unsloth Studio's status has `is_vision` for a loaded model. A server that doesn't answer
+    /// leaves it unknown, which isn't an error.
     pub async fn reads_images(&self, model: &str) -> ReadsImages {
-        let server = self.server();
+        let server = self.kind.name();
         let listed = async {
-            if self.name == "lmstudio" {
-                let data = self.call("/api/v1/models", None).await?;
-                Ok::<_, anyhow::Error>(
-                    data["models"]
-                        .as_array()
-                        .into_iter()
-                        .flatten()
-                        .find(|listed| listed["key"] == model)
-                        .is_some_and(|listed| listed["capabilities"]["vision"] == true),
-                )
-            } else {
-                let data = self
-                    .call("/api/show", Some(json!({"model": model})))
-                    .await?;
-                Ok(data["capabilities"]
-                    .as_array()
-                    .is_some_and(|kinds| kinds.iter().any(|kind| kind == "vision")))
+            match self.kind {
+                LocalKind::LmStudio => {
+                    let data = self.call("/api/v1/models", None).await?;
+                    Ok::<_, anyhow::Error>(Some(
+                        data["models"]
+                            .as_array()
+                            .into_iter()
+                            .flatten()
+                            .find(|listed| listed["key"] == model)
+                            .is_some_and(|listed| listed["capabilities"]["vision"] == true),
+                    ))
+                }
+                LocalKind::Ollama => {
+                    let data = self
+                        .call("/api/show", Some(json!({"model": model})))
+                        .await?;
+                    Ok(Some(data["capabilities"].as_array().is_some_and(|kinds| {
+                        kinds.iter().any(|kind| kind == "vision")
+                    })))
+                }
+                LocalKind::Unsloth => Ok(self
+                    .unsloth_status(model)
+                    .await?
+                    .map(|status| status["is_vision"] == true)),
+                LocalKind::OpenAiCompatible => Ok(None),
             }
         };
         match listed.await {
-            Ok(true) => ReadsImages::YES,
-            Ok(false) => ReadsImages::no(format!(
+            Ok(Some(true)) => ReadsImages::YES,
+            Ok(Some(false)) => ReadsImages::no(format!(
                 "This model doesn't read images: {server} lists no vision for it."
             )),
+            Ok(None) if self.kind == LocalKind::Unsloth => ReadsImages::no(
+                "Unsloth Studio says whether a model reads images only while it's loaded: load it first.",
+            ),
+            Ok(None) => ReadsImages::no(
+                "This server doesn't say whether its models read images, so pages aren't sent to it.",
+            ),
             Err(_) => ReadsImages::no(format!(
                 "{server} didn't answer, so it isn't known whether this model reads images."
             )),
@@ -1194,53 +1289,188 @@ impl LocalServer {
     }
 
     /// Whether reasoning can be turned off for `model`, as the server says: LM Studio lists
-    /// `off` among a model's reasoning options, and Ollama a `thinking` model takes `none` as
-    /// thinking off. Both take `reasoning_effort: "none"` on the OpenAI-style call (LM Studio
-    /// refuses its own `off` there). Ollama's GPT-OSS can't stop thinking and reads `none` as low.
+    /// `off` among a model's reasoning options, an Ollama `thinking` model takes `none` as
+    /// thinking off, and Unsloth Studio turns off a loaded model's reasoning when it isn't always
+    /// on. All take `reasoning_effort: "none"` on the OpenAI-style call (LM Studio refuses its own
+    /// `off` there). Ollama's GPT-OSS can't stop thinking and reads `none` as low. A plain
+    /// OpenAI-compatible server doesn't say, so Off isn't offered there.
     pub async fn turns_off(&self, model: &str) -> Result<bool> {
-        if self.name == "lmstudio" {
-            let data = self.call("/api/v1/models", None).await?;
-            let listed = data["models"]
-                .as_array()
-                .into_iter()
-                .flatten()
-                .find(|listed| listed["key"] == model)
-                .with_context(|| format!("LM Studio has no model {model}"))?;
-            Ok(listed["capabilities"]["reasoning"]["allowed_options"]
-                .as_array()
-                .is_some_and(|options| options.iter().any(|option| option == "off")))
-        } else {
-            let data = self
-                .call("/api/show", Some(json!({"model": model})))
-                .await?;
-            Ok(data["capabilities"]
-                .as_array()
-                .is_some_and(|kinds| kinds.iter().any(|kind| kind == "thinking")))
+        match self.kind {
+            LocalKind::LmStudio => {
+                let data = self.call("/api/v1/models", None).await?;
+                let listed = data["models"]
+                    .as_array()
+                    .into_iter()
+                    .flatten()
+                    .find(|listed| listed["key"] == model)
+                    .with_context(|| format!("LM Studio has no model {model}"))?;
+                Ok(listed["capabilities"]["reasoning"]["allowed_options"]
+                    .as_array()
+                    .is_some_and(|options| options.iter().any(|option| option == "off")))
+            }
+            LocalKind::Ollama => {
+                let data = self
+                    .call("/api/show", Some(json!({"model": model})))
+                    .await?;
+                Ok(data["capabilities"]
+                    .as_array()
+                    .is_some_and(|kinds| kinds.iter().any(|kind| kind == "thinking")))
+            }
+            LocalKind::Unsloth => {
+                let status = self.unsloth_status(model).await?.with_context(|| {
+                    "Unsloth Studio says whether reasoning turns off only while the model is loaded"
+                })?;
+                Ok(status["supports_reasoning"] == true && status["reasoning_always_on"] != true)
+            }
+            LocalKind::OpenAiCompatible => Ok(false),
         }
     }
 
-    fn server(&self) -> &'static str {
-        if self.name == "lmstudio" {
-            "LM Studio"
-        } else {
-            "Ollama"
+    /// Unsloth Studio's status for `model` while it's loaded: its context, `is_vision` and
+    /// reasoning. None when it isn't loaded, since the status of a model it doesn't serve is the
+    /// active model's.
+    async fn unsloth_status(&self, model: &str) -> Result<Option<Value>> {
+        let Some(serving) = self.unsloth_serving(model).await? else {
+            return Ok(None);
+        };
+        Ok(Some(
+            self.request("/v1/status", &[("model", &serving.name)], None, ANSWERS)
+                .await?,
+        ))
+    }
+
+    /// How Unsloth Studio serves `model` while it's loaded; None when it doesn't. A model loaded
+    /// from a local copy is served under a name of its own (its folder and quant), so it's found
+    /// by the handle it was loaded by, which the status gives as its checkpoint. Errs when the
+    /// local copies can't be listed: whether it's loaded isn't known then.
+    async fn unsloth_serving(&self, model: &str) -> Result<Option<Serving>> {
+        let status = self.call("/v1/status", None).await?;
+        if let Some(serving) = unsloth_serving(&status, model, None) {
+            return Ok(Some(serving));
         }
+        if status["serving"].as_array().is_none_or(Vec::is_empty) {
+            return Ok(None);
+        }
+        let copy = self.unsloth_copy(model).await?;
+        Ok(unsloth_serving(&status, model, copy.as_ref()))
+    }
+
+    /// The name a call to `model` goes out under. Unsloth Studio answers for a loaded local copy only
+    /// by the name it serves it by, and refuses the one its own list has; a model that isn't loaded
+    /// keeps its name, for Unsloth Studio to load if it's set to, or to refuse.
+    async fn answers_to(&self, model: &str) -> Result<String> {
+        let serving = match self.kind {
+            LocalKind::Unsloth => self.unsloth_serving(model).await?,
+            _ => None,
+        };
+        Ok(serving.map_or_else(|| model.to_owned(), |serving| serving.name))
+    }
+
+    /// The ones of `models`, the server's OpenAI-style list, that only repeat another: while Unsloth
+    /// Studio has a local copy loaded, it lists it a second time under the name it serves it by,
+    /// which is gone, and loads nothing, once it's unloaded.
+    pub async fn repeated(&self, models: &[String]) -> Result<Vec<String>> {
+        if self.kind != LocalKind::Unsloth {
+            return Ok(Vec::new());
+        }
+        let status = self.call("/v1/status", None).await?;
+        // Only then is the slow list of local copies worth asking for.
+        if unsloth_lookalikes(&status, models).is_empty() {
+            return Ok(Vec::new());
+        }
+        let list = self
+            .request("/api/models/local", &[], None, SCANS_DISK)
+            .await?;
+        Ok(unsloth_repeated(&status, &list, models))
+    }
+
+    /// `model`'s complete copy on this PC, as Unsloth Studio lists it; None when there is none.
+    async fn unsloth_copy(&self, model: &str) -> Result<Option<UnslothCopy>> {
+        let list = self
+            .request("/api/models/local", &[], None, SCANS_DISK)
+            .await?;
+        Ok(unsloth_copy(&list, model))
+    }
+
+    /// What `/v1/load` takes to load `model` from its copy on this PC, with the run settings saved
+    /// for it. The copy's own handle, since the OpenAI-style list's ID names a Hugging Face repo,
+    /// which Unsloth Studio would look for in its download cache, and download when it isn't there,
+    /// even for a model it found in LM Studio's folder. Errs rather than have anything downloaded.
+    async fn unsloth_load(&self, model: &str) -> Result<Value> {
+        let copy = self.unsloth_copy(model).await?.with_context(|| {
+            format!(
+                "Unsloth Studio has no complete copy of {model} on this PC, so Koharu doesn't load it: Unsloth Studio would download it"
+            )
+        })?;
+        let quant = if copy.by_repo {
+            // Loaded by its repo alone, Unsloth Studio takes its favourite of the quants the repo
+            // has online, and downloads it when this PC has another.
+            let list = self.request("/v1/models", &[], None, SCANS_DISK).await?;
+            Some(unsloth_quant(&list, model).with_context(|| {
+                format!(
+                    "Unsloth Studio doesn't say which quant of {model} is on this PC, so Koharu doesn't load it: Unsloth Studio could download another"
+                )
+            })?)
+        } else {
+            copy.quant
+        };
+        let mut body = json!({"model_path": copy.handle, "use_saved_settings": true});
+        if let Some(quant) = quant {
+            body["gguf_variant"] = json!(quant);
+        }
+        Ok(body)
+    }
+
+    /// What the server answers `path` with (a GET, with the key), so [`Self::open_ai_compatible`]
+    /// can tell which server it is: null for a refusal or anything but JSON. Errs only when nothing
+    /// answers at the address.
+    async fn probe(&self, path: &str) -> Result<Value> {
+        let mut http = self
+            .http
+            .get(format!("{}{path}", self.root))
+            .timeout(ANSWERS);
+        if let Some(key) = &self.key {
+            http = http.bearer_auth(key);
+        }
+        let response = http.send().await.map_err(|_| {
+            anyhow!(
+                "Nothing answered at {}. Start the server set as the OpenAI-compatible provider, or fix its address in Settings, Providers",
+                self.root
+            )
+        })?;
+        if !response.status().is_success() {
+            return Ok(Value::Null);
+        }
+        Ok(response.json().await.unwrap_or(Value::Null))
     }
 
     async fn call(&self, path: &str, body: Option<Value>) -> Result<Value> {
+        self.request(path, &[], body, ANSWERS).await
+    }
+
+    /// A call to the server's own API: a POST with `body`, which can load a model and so takes as
+    /// long as it takes, else a GET, given up after `wait`.
+    async fn request(
+        &self,
+        path: &str,
+        query: &[(&str, &str)],
+        body: Option<Value>,
+        wait: Duration,
+    ) -> Result<Value> {
+        let server = self.kind.name();
         let url = format!("{}{path}", self.root);
         let mut http = match &body {
             Some(body) => self.http.post(&url).json(body),
-            None => self.http.get(&url).timeout(Duration::from_secs(10)),
-        };
+            None => self.http.get(&url).timeout(wait),
+        }
+        .query(query);
         if let Some(key) = &self.key {
             http = http.bearer_auth(key);
         }
         // Without the transport's own chain (URL, OS error code): the user needs what to do.
         let response = http.send().await.map_err(|_| {
             anyhow!(
-                "{0} didn't answer at {1}. Start {0}, or fix its address in Settings, Providers",
-                self.server(),
+                "{server} didn't answer at {0}. Start {server}, or fix its address in Settings, Providers",
                 self.root
             )
         })?;
@@ -1248,42 +1478,61 @@ impl LocalServer {
         let text = response.text().await.unwrap_or_default();
         let data: Value = serde_json::from_str(&text).unwrap_or(Value::Null);
         if status != 200 {
+            // Ollama's error is a string, Unsloth Studio's (FastAPI's) a `detail`.
             let message = data["error"]
                 .as_str()
+                .or(data["detail"].as_str())
                 .map_or_else(|| error_message(&data, &text), str::to_owned);
-            bail!("{} {status}: {message}", self.server());
+            bail!("{server} {status}: {message}");
+        }
+        if let Some((status, message)) = late_failure(&data) {
+            bail!("{server} {status}: {message}");
         }
         Ok(data)
     }
 
-    /// Whether `model` (its name on the server) is loaded, and with what context.
+    /// Whether `model` (its name on the server) is loaded, and with what context. Errs on a plain
+    /// OpenAI-compatible server, which doesn't say: check [`LocalKind::manages`] first.
     pub async fn state(&self, model: &str) -> Result<LocalModel> {
-        if self.name == "lmstudio" {
-            let data = self.call("/api/v1/models", None).await?;
-            let listed = data["models"]
-                .as_array()
-                .into_iter()
-                .flatten()
-                .find(|listed| listed["key"] == model)
-                .with_context(|| format!("LM Studio has no model {model}"))?;
-            let instance = listed["loaded_instances"]
-                .as_array()
-                .and_then(|i| i.first());
-            Ok(LocalModel {
-                loaded: instance.is_some(),
-                context_length: instance.and_then(|i| i["config"]["context_length"].as_u64()),
-            })
-        } else {
-            let data = self.call("/api/ps", None).await?;
-            let running = data["models"]
-                .as_array()
-                .into_iter()
-                .flatten()
-                .find(|running| running["name"] == model || running["model"] == model);
-            Ok(LocalModel {
-                loaded: running.is_some(),
-                context_length: running.and_then(|r| r["context_length"].as_u64()),
-            })
+        match self.kind {
+            LocalKind::LmStudio => {
+                let data = self.call("/api/v1/models", None).await?;
+                let listed = data["models"]
+                    .as_array()
+                    .into_iter()
+                    .flatten()
+                    .find(|listed| listed["key"] == model)
+                    .with_context(|| format!("LM Studio has no model {model}"))?;
+                let instance = listed["loaded_instances"]
+                    .as_array()
+                    .and_then(|i| i.first());
+                Ok(LocalModel {
+                    loaded: instance.is_some(),
+                    context_length: instance.and_then(|i| i["config"]["context_length"].as_u64()),
+                })
+            }
+            LocalKind::Ollama => {
+                let data = self.call("/api/ps", None).await?;
+                let running = data["models"]
+                    .as_array()
+                    .into_iter()
+                    .flatten()
+                    .find(|running| running["name"] == model || running["model"] == model);
+                Ok(LocalModel {
+                    loaded: running.is_some(),
+                    context_length: running.and_then(|r| r["context_length"].as_u64()),
+                })
+            }
+            LocalKind::Unsloth => {
+                let status = self.unsloth_status(model).await?;
+                Ok(LocalModel {
+                    loaded: status.is_some(),
+                    context_length: status.and_then(|status| status["context_length"].as_u64()),
+                })
+            }
+            LocalKind::OpenAiCompatible => {
+                bail!("This OpenAI-compatible server doesn't say what it has loaded")
+            }
         }
     }
 
@@ -1291,14 +1540,27 @@ impl LocalServer {
     /// first if it's loaded with fewer; its own just-in-time load would use its default, as None
     /// does. Ollama loads it with its own default context, which `context` doesn't change: a Send's
     /// OpenAI-style call can't set one, so Ollama would load the model again at its default.
+    /// Unsloth Studio loads it with the run settings saved for it there, context included, which
+    /// the user tuned for this PC.
     pub async fn load(&self, model: &str, context: Option<u64>) -> Result<LocalModel> {
-        if self.name != "lmstudio" {
-            self.call(
-                "/api/generate",
-                Some(json!({"model": model, "keep_alive": -1})),
-            )
-            .await?;
-            return self.state(model).await;
+        match self.kind {
+            LocalKind::LmStudio => {}
+            LocalKind::Ollama => {
+                self.call(
+                    "/api/generate",
+                    Some(json!({"model": model, "keep_alive": -1})),
+                )
+                .await?;
+                return self.state(model).await;
+            }
+            LocalKind::Unsloth => {
+                let body = self.unsloth_load(model).await?;
+                self.call("/v1/load", Some(body)).await?;
+                return self.state(model).await;
+            }
+            LocalKind::OpenAiCompatible => {
+                bail!("Koharu can't load models on this OpenAI-compatible server")
+            }
         }
         let state = self.state(model).await?;
         let enough = context
@@ -1321,20 +1583,33 @@ impl LocalServer {
     }
 
     /// Unloads every instance of `model`, and says whether any was loaded. A model the server
-    /// doesn't list has nothing loaded, so it isn't an error.
+    /// doesn't list has nothing loaded, so it isn't an error, and neither is a plain
+    /// OpenAI-compatible server, where Koharu can't unload anything.
     pub async fn unload(&self, model: &str) -> Result<bool> {
-        if self.name != "lmstudio" {
-            // Asked first: a `keep_alive: 0` generate for a model Ollama hasn't loaded would load
-            // it to unload it.
-            if !self.state(model).await?.loaded {
-                return Ok(false);
+        match self.kind {
+            LocalKind::LmStudio => {}
+            LocalKind::Ollama | LocalKind::Unsloth => {
+                // Asked first: a `keep_alive: 0` generate for a model Ollama hasn't loaded would
+                // load it to unload it.
+                if !self.state(model).await?.loaded {
+                    return Ok(false);
+                }
+                if self.kind == LocalKind::Ollama {
+                    self.call(
+                        "/api/generate",
+                        Some(json!({"model": model, "keep_alive": 0})),
+                    )
+                    .await?;
+                } else if let Some(serving) = self.unsloth_serving(model).await? {
+                    self.call(
+                        "/v1/unload",
+                        Some(json!({"model_path": serving.checkpoint})),
+                    )
+                    .await?;
+                }
+                return Ok(true);
             }
-            self.call(
-                "/api/generate",
-                Some(json!({"model": model, "keep_alive": 0})),
-            )
-            .await?;
-            return Ok(true);
+            LocalKind::OpenAiCompatible => return Ok(false),
         }
         let data = self.call("/api/v1/models", None).await?;
         let instances = loaded_instances(&data, model);
@@ -1366,6 +1641,176 @@ fn loaded_instances(list: &Value, model: &str) -> Vec<String> {
         .collect()
 }
 
+/// A failure Unsloth Studio found only after it had answered 200, its status and message: a load or
+/// an unload that takes over 15 seconds is answered at once, and how it ended comes in the body.
+fn late_failure(data: &Value) -> Option<(u64, String)> {
+    let late = data.get("_deferred_error")?;
+    let detail = &late["detail"];
+    let message = detail
+        .as_str()
+        .or(detail["message"].as_str())
+        .map_or_else(|| detail.to_string(), str::to_owned);
+    Some((late["status_code"].as_u64().unwrap_or(500), message))
+}
+
+/// A model's complete copy on this PC, in Unsloth Studio's local model list.
+#[derive(Debug, PartialEq)]
+struct UnslothCopy {
+    /// The ID Unsloth Studio loads it by.
+    handle: String,
+    /// The quant picked, when the model's name has one (`<repo>:<quant>`): a copy can hold several.
+    quant: Option<String>,
+    /// Whether the handle is the GGUF's Hugging Face repo, as in Unsloth Studio's own download
+    /// cache, so that loading it can download.
+    by_repo: bool,
+}
+
+/// `model`'s copy in Unsloth Studio's local model list: a complete one under its name, or under its
+/// repo when the name ends in a quant. A copy in a folder of the user's, such as LM Studio's, comes
+/// before one in Unsloth Studio's download cache: it's the one the user picks in Unsloth Studio, so
+/// its saved run settings are there.
+fn unsloth_copy(list: &Value, model: &str) -> Option<UnslothCopy> {
+    let rows = list["models"].as_array()?;
+    let find = |name: &str, quant: Option<&str>| {
+        let copies = rows
+            .iter()
+            .filter(|row| row["partial"] != true)
+            .filter(|row| {
+                row["model_id"]
+                    .as_str()
+                    .is_some_and(|id| id.eq_ignore_ascii_case(name))
+            })
+            .collect::<Vec<_>>();
+        let row = copies
+            .iter()
+            .find(|row| row["source"] != "hf_cache")
+            .or(copies.first())?;
+        Some(UnslothCopy {
+            handle: row["id"].as_str()?.to_owned(),
+            quant: quant.map(str::to_owned),
+            by_repo: row["source"] == "hf_cache"
+                && row["id"] == row["model_id"]
+                && row["model_format"] == "gguf",
+        })
+    };
+    find(model, None).or_else(|| {
+        let (repo, quant) = model.rsplit_once(':')?;
+        find(repo, Some(quant))
+    })
+}
+
+/// The quant of `model` that's on this PC, as Unsloth Studio's OpenAI-style list has it: the one its
+/// name picks, else the one Unsloth Studio takes of those on the disk.
+fn unsloth_quant(list: &Value, model: &str) -> Option<String> {
+    list["data"].as_array()?.iter().find(|row| {
+        row["id"]
+            .as_str()
+            .is_some_and(|id| id.eq_ignore_ascii_case(model))
+    })?["quant"]
+        .as_str()
+        .map(str::to_owned)
+}
+
+/// A model Unsloth Studio serves: the name it answers to, and the checkpoint it was loaded from,
+/// which unloads it.
+#[derive(Debug, PartialEq)]
+struct Serving {
+    name: String,
+    checkpoint: String,
+}
+
+/// How Unsloth Studio's status serves `model`: under its own name, as a model loaded by its repo
+/// is, or from `copy`, its local copy, in the quant picked.
+fn unsloth_serving(status: &Value, model: &str, copy: Option<&UnslothCopy>) -> Option<Serving> {
+    let names = status["serving"].as_array()?;
+    names.iter().enumerate().find_map(|(index, name)| {
+        let name = name.as_str()?;
+        let checkpoint = status["serving_checkpoints"][index]
+            .as_str()
+            .unwrap_or(name);
+        let quant = status["serving_quants"][index].as_str();
+        let from_copy = copy.is_some_and(|copy| {
+            // Two quants of one copy at once have theirs after the handle.
+            let handle = quant
+                .and_then(|quant| checkpoint.strip_suffix(quant)?.strip_suffix(':'))
+                .unwrap_or(checkpoint);
+            let picked = match (&copy.quant, quant) {
+                (Some(picked), Some(quant)) => picked.eq_ignore_ascii_case(quant),
+                _ => true,
+            };
+            (copy.handle == checkpoint || copy.handle == handle) && picked
+        });
+        let found =
+            name.eq_ignore_ascii_case(model) || checkpoint.eq_ignore_ascii_case(model) || from_copy;
+        found.then(|| Serving {
+            name: name.to_owned(),
+            checkpoint: checkpoint.to_owned(),
+        })
+    })
+}
+
+/// The models Unsloth Studio may serve under a name that's also in `models`: that name, without its
+/// quant, and the listed model whose repo is called the same.
+fn unsloth_lookalikes<'a>(status: &'a Value, models: &'a [String]) -> Vec<(&'a str, &'a str)> {
+    let Some(names) = status["serving"].as_array() else {
+        return Vec::new();
+    };
+    names
+        .iter()
+        .enumerate()
+        .filter_map(|(index, name)| {
+            let name = name.as_str()?;
+            Some(
+                status["serving_quants"][index]
+                    .as_str()
+                    .and_then(|quant| name.strip_suffix(quant)?.strip_suffix(':'))
+                    .unwrap_or(name),
+            )
+        })
+        .filter(|name| models.iter().any(|model| model.eq_ignore_ascii_case(name)))
+        .flat_map(|name| {
+            models
+                .iter()
+                .filter(move |model| {
+                    model
+                        .rsplit_once('/')
+                        .is_some_and(|(_, repo)| repo.eq_ignore_ascii_case(name))
+                })
+                .map(move |model| (name, model.as_str()))
+        })
+        .collect()
+}
+
+/// The ones of `models` that are only the name Unsloth Studio serves another of them by, each with
+/// its quants (`<name>:<quant>`). A model of its own that's called the same stays: the copy loaded
+/// has to be the other's.
+fn unsloth_repeated(status: &Value, list: &Value, models: &[String]) -> Vec<String> {
+    let served = unsloth_lookalikes(status, models)
+        .into_iter()
+        .filter(|(name, model)| {
+            unsloth_serving(status, model, unsloth_copy(list, model).as_ref()).is_some_and(
+                |serving| {
+                    let rest = serving.name.strip_prefix(name);
+                    rest.is_some_and(|rest| rest.is_empty() || rest.starts_with(':'))
+                },
+            )
+        })
+        .map(|(name, _)| name.to_ascii_lowercase())
+        .collect::<Vec<_>>();
+    models
+        .iter()
+        .filter(|model| {
+            let model = model.to_ascii_lowercase();
+            served.iter().any(|name| {
+                model
+                    .strip_prefix(name.as_str())
+                    .is_some_and(|rest| rest.is_empty() || rest.starts_with(':'))
+            })
+        })
+        .cloned()
+        .collect()
+}
+
 impl Chat for LocalServer {
     /// One call. Errs when the server refuses it (no model loaded under that name, say); a call
     /// the server drops comes back with text None and the error logged, and is sent again.
@@ -1380,12 +1825,13 @@ impl Chat for LocalServer {
             params["reasoning_effort"] = json!(effort);
         }
         let mut log = CallLog::new(&request, params.clone());
-        log.provider = Some(self.name.to_owned());
+        log.provider = Some(self.provider.to_owned());
         let model = request
             .model
-            .strip_prefix(self.name)
+            .strip_prefix(self.provider)
             .and_then(|key| key.strip_prefix('/'))
             .unwrap_or(request.model);
+        let model = self.answers_to(model).await?;
         let mut body = json!({"model": model, "messages": Wire::Chat.messages(request.messages)});
         for (name, value) in params.as_object().expect("params is an object") {
             body[name] = value.clone();
@@ -1398,7 +1844,7 @@ impl Chat for LocalServer {
         let response = match http.send().await {
             Ok(response) => response,
             Err(transport) => {
-                log.error = Some(format!("{transport}"));
+                log.error = Some(unreached(self.kind.name(), transport));
                 log.seconds = Some(seconds(started));
                 return Ok(ChatResult { text: None, log });
             }
@@ -1412,7 +1858,7 @@ impl Chat for LocalServer {
                 .as_str()
                 .or(data["error"].as_str())
                 .map_or_else(|| text.chars().take(200).collect(), str::to_owned);
-            bail!("{} {status}: {message}", self.name);
+            bail!("{} {status}: {message}", self.kind.name());
         }
         read_reply(&mut log, &data);
         log.cost_usd = Some(0.0);
@@ -1456,6 +1902,297 @@ mod tests {
         assert!(loaded_instances(&list, "gemma-4-12b").is_empty());
         // A key LM Studio no longer lists has nothing to unload, rather than an error.
         assert!(loaded_instances(&list, "gone").is_empty());
+    }
+
+    /// Unsloth Studio's local copy with the handle `handle`, in a folder of the user's.
+    fn copy(handle: &str, quant: Option<&str>) -> UnslothCopy {
+        UnslothCopy {
+            handle: handle.to_owned(),
+            quant: quant.map(str::to_owned),
+            by_repo: false,
+        }
+    }
+
+    #[test]
+    fn unsloth_studio_serves_a_local_copy_under_a_name_of_its_own() {
+        // As Unsloth Studio's `/v1/status` gave it to a key after loading LM Studio's copy: the
+        // name is the folder and quant, the checkpoint the handle it was loaded by.
+        let status = json!({
+            "serving": ["gemma-4-E4B-it-GGUF:Q4_K_M", "unsloth/Qwen4-35B-A3B-GGUF"],
+            "serving_checkpoints": ["ref:bb", "unsloth/Qwen4-35B-A3B-GGUF"],
+            "serving_quants": ["Q4_K_M", "UD-Q4_K_S"],
+        });
+        let gemma = "lmstudio-community/gemma-4-E4B-it-GGUF";
+        let checkpoint = |model: &str, copy: Option<&UnslothCopy>| {
+            unsloth_serving(&status, model, copy).map(|serving| serving.checkpoint)
+        };
+        assert_eq!(unsloth_serving(&status, gemma, None), None);
+        assert_eq!(
+            unsloth_serving(&status, gemma, Some(&copy("ref:bb", None))),
+            Some(Serving {
+                name: "gemma-4-E4B-it-GGUF:Q4_K_M".into(),
+                checkpoint: "ref:bb".into()
+            })
+        );
+        // A model loaded by its repo is served under it.
+        let qwen = "unsloth/Qwen4-35B-A3B-GGUF";
+        assert_eq!(checkpoint(qwen, None).as_deref(), Some(qwen));
+        // Only the quant that's loaded, of the ones a copy holds.
+        let picked = |quant| copy("ref:bb", Some(quant));
+        assert_eq!(
+            checkpoint(&format!("{gemma}:Q4_K_M"), Some(&picked("Q4_K_M"))).as_deref(),
+            Some("ref:bb")
+        );
+        assert_eq!(
+            checkpoint(&format!("{gemma}:Q8_0"), Some(&picked("Q8_0"))),
+            None
+        );
+        assert_eq!(
+            unsloth_serving(&json!({"serving": []}), gemma, Some(&copy("ref:bb", None))),
+            None
+        );
+    }
+
+    #[test]
+    fn unsloth_studio_serves_two_quants_of_one_copy() {
+        let status = json!({
+            "serving": ["gemma-GGUF:Q4_K_M", "gemma-GGUF:Q8_0"],
+            "serving_checkpoints": ["ref:bb:Q4_K_M", "ref:bb:Q8_0"],
+            "serving_quants": ["Q4_K_M", "Q8_0"],
+        });
+        assert_eq!(
+            unsloth_serving(
+                &status,
+                "google/gemma-GGUF:Q8_0",
+                Some(&copy("ref:bb", Some("Q8_0")))
+            )
+            .map(|serving| serving.checkpoint)
+            .as_deref(),
+            Some("ref:bb:Q8_0")
+        );
+    }
+
+    #[test]
+    fn unsloth_studio_loads_a_model_by_its_complete_local_copy() {
+        // Rows as Unsloth Studio's `/api/models/local` gives them to a key: paths as handles, and
+        // its own download cache's copies by their repo.
+        let list = json!({"models": [
+            {"id": "lmstudio-community/gemma-4-E4B-it-GGUF", "source": "hf_cache", "model_id": "lmstudio-community/gemma-4-E4B-it-GGUF", "model_format": "gguf", "partial": true},
+            {"id": "ref:bb", "source": "lmstudio", "model_id": "lmstudio-community/gemma-4-E4B-it-GGUF", "model_format": "gguf", "partial": false},
+            {"id": "ref:cc", "source": "lmstudio", "model_id": null},
+            {"id": "lmstudio-community/Qwen4-35B-A3B-GGUF", "source": "hf_cache", "model_id": "lmstudio-community/Qwen4-35B-A3B-GGUF", "model_format": "gguf"},
+            {"id": "ref:ee", "source": "lmstudio", "model_id": "lmstudio-community/Qwen4-35B-A3B-GGUF", "model_format": "gguf"},
+            {"id": "unsloth/Qwen4-35B-A3B-GGUF", "source": "hf_cache", "model_id": "unsloth/Qwen4-35B-A3B-GGUF", "model_format": "gguf"},
+            {"id": "ref:gg", "source": "ollama", "model_id": "gemma4:31b", "model_format": "gguf"},
+        ]});
+        assert_eq!(
+            unsloth_copy(&list, "lmstudio-community/gemma-4-e4b-it-GGUF"),
+            Some(copy("ref:bb", None))
+        );
+        // The quant picked goes with it, since the folder can hold several.
+        assert_eq!(
+            unsloth_copy(&list, "lmstudio-community/gemma-4-E4B-it-GGUF:Q4_K_M"),
+            Some(copy("ref:bb", Some("Q4_K_M")))
+        );
+        // A tag that's part of the name is no quant.
+        assert_eq!(
+            unsloth_copy(&list, "gemma4:31b"),
+            Some(copy("ref:gg", None))
+        );
+        // The copy in LM Studio's folder, with its saved run settings, over the downloaded one.
+        assert_eq!(
+            unsloth_copy(&list, "lmstudio-community/Qwen4-35B-A3B-GGUF"),
+            Some(copy("ref:ee", None))
+        );
+        // Only downloaded: that copy, by its repo.
+        assert_eq!(
+            unsloth_copy(&list, "unsloth/Qwen4-35B-A3B-GGUF"),
+            Some(UnslothCopy {
+                handle: "unsloth/Qwen4-35B-A3B-GGUF".into(),
+                quant: None,
+                by_repo: true
+            })
+        );
+        // Nothing on this PC: Koharu doesn't let Unsloth Studio download it.
+        assert_eq!(unsloth_copy(&list, "unsloth/other-GGUF"), None);
+    }
+
+    #[test]
+    fn unsloth_studio_says_which_quant_is_on_the_disk() {
+        let list = json!({"data": [
+            {"id": "unsloth/Qwen4-35B-A3B-GGUF", "quant": "UD-Q4_K_S"},
+            {"id": "unsloth/Qwen4-35B-A3B-GGUF:Q8_0", "quant": "Q8_0"},
+            {"id": "unsloth/other"},
+        ]});
+        let quant = |model| unsloth_quant(&list, model);
+        assert_eq!(
+            quant("unsloth/qwen4-35b-a3b-GGUF").as_deref(),
+            Some("UD-Q4_K_S")
+        );
+        assert_eq!(
+            quant("unsloth/Qwen4-35B-A3B-GGUF:Q8_0").as_deref(),
+            Some("Q8_0")
+        );
+        assert_eq!(quant("unsloth/Qwen4-35B-A3B-GGUF:Q2_K"), None);
+        assert_eq!(quant("unsloth/other"), None);
+    }
+
+    #[test]
+    fn unsloth_studio_lists_a_loaded_copy_twice() {
+        let models = [
+            "gemma-4-E4B-it-GGUF",
+            "gemma-4-E4B-it-GGUF:Q4_K_M",
+            "lmstudio-community/gemma-4-E4B-it-GGUF",
+            "unsloth/Qwen4-35B-A3B-GGUF",
+        ]
+        .map(str::to_owned);
+        let list = json!({"models": [
+            {"id": "ref:bb", "source": "lmstudio", "model_id": "lmstudio-community/gemma-4-E4B-it-GGUF"},
+            {"id": "ref:cc", "source": "custom", "model_id": null},
+        ]});
+        let status = |checkpoint: &str| {
+            json!({
+                "serving": ["gemma-4-E4B-it-GGUF:Q4_K_M"],
+                "serving_checkpoints": [checkpoint],
+                "serving_quants": ["Q4_K_M"],
+            })
+        };
+        assert_eq!(
+            unsloth_repeated(&status("ref:bb"), &list, &models),
+            &models[..2]
+        );
+        // Another folder of the same name is a model of its own.
+        assert!(unsloth_repeated(&status("ref:cc"), &list, &models).is_empty());
+        assert!(unsloth_repeated(&json!({"serving": []}), &list, &models).is_empty());
+    }
+
+    /// A server on this PC that answers each path with `answer`'s status and body.
+    async fn local_server(answer: fn(&str) -> (u16, &'static str)) -> String {
+        use tokio::io::{AsyncReadExt, AsyncWriteExt};
+
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let address = listener.local_addr().unwrap();
+        tokio::spawn(async move {
+            loop {
+                let (mut stream, _) = listener.accept().await.unwrap();
+                let mut request = [0; 8192];
+                let read = stream.read(&mut request).await.unwrap();
+                let request = String::from_utf8_lossy(&request[..read]).into_owned();
+                let path = request.split_whitespace().nth(1).unwrap_or_default();
+                let (status, body) = answer(path);
+                let reply = format!(
+                    "HTTP/1.1 {status} Answer\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}",
+                    body.len()
+                );
+                stream.write_all(reply.as_bytes()).await.unwrap();
+            }
+        });
+        format!("http://{address}/v1")
+    }
+
+    #[tokio::test]
+    async fn a_server_is_told_by_what_it_answers() {
+        let kind = async |answer| {
+            let base = local_server(answer).await;
+            LocalServer::open_ai_compatible(&base, None)
+                .await
+                .unwrap()
+                .kind()
+        };
+        // LM Studio answers a path it doesn't have with 200.
+        assert_eq!(
+            kind(|_| (200, r#"{"error":"Unexpected endpoint or method."}"#)).await,
+            LocalKind::OpenAiCompatible
+        );
+        assert_eq!(
+            kind(|path| match path {
+                "/v1/status" => (200, r#"{"serving":[]}"#),
+                _ => (404, ""),
+            })
+            .await,
+            LocalKind::Unsloth
+        );
+        assert_eq!(
+            kind(|path| match path {
+                "/api/ps" => (200, r#"{"models":[]}"#),
+                _ => (404, ""),
+            })
+            .await,
+            LocalKind::Ollama
+        );
+    }
+
+    #[tokio::test]
+    async fn unsloth_studio_takes_chat_under_v1_whatever_the_address() {
+        let base = local_server(|path| match path {
+            "/v1/status" => (200, r#"{"serving":[]}"#),
+            _ => (404, ""),
+        })
+        .await;
+        let root = base.strip_suffix("/v1").unwrap();
+        for address in [&base, root, &format!("{root}/")] {
+            let server = LocalServer::open_ai_compatible(address, None)
+                .await
+                .unwrap();
+            assert_eq!(server.chat_url, format!("{base}/chat/completions"));
+        }
+    }
+
+    #[tokio::test]
+    async fn unsloth_studio_is_called_by_the_name_it_serves() {
+        let base = local_server(|path| match path {
+            "/v1/status" => (
+                200,
+                r#"{"serving":["b-GGUF:Q4_K_M"],"serving_checkpoints":["ref:bb"],"serving_quants":["Q4_K_M"]}"#,
+            ),
+            "/api/models/local" => (
+                200,
+                r#"{"models":[{"id":"ref:bb","source":"lmstudio","model_id":"a/b-GGUF"}]}"#,
+            ),
+            _ => (404, ""),
+        })
+        .await;
+        let server = LocalServer::open_ai_compatible(&base, None).await.unwrap();
+        assert_eq!(
+            server.answers_to("a/b-GGUF").await.unwrap(),
+            "b-GGUF:Q4_K_M"
+        );
+        // Not loaded: its own name.
+        assert_eq!(server.answers_to("a/c-GGUF").await.unwrap(), "a/c-GGUF");
+    }
+
+    #[tokio::test]
+    async fn unsloth_studio_fails_a_load_after_answering_200() {
+        let base = local_server(|path| match path {
+            "/v1/status" => (200, r#"{"serving":[]}"#),
+            "/api/models/local" => (
+                200,
+                r#"{"models":[{"id":"ref:bb","source":"lmstudio","model_id":"a/b-GGUF"}]}"#,
+            ),
+            "/v1/load" => (
+                200,
+                r#"  {"_deferred_error":{"status_code":507,"detail":"Not enough GPU memory"}}"#,
+            ),
+            _ => (404, ""),
+        })
+        .await;
+        let server = LocalServer::open_ai_compatible(&base, None).await.unwrap();
+        let error = server.load("a/b-GGUF", None).await.unwrap_err();
+        assert_eq!(
+            error.to_string(),
+            "Unsloth Studio 507: Not enough GPU memory"
+        );
+    }
+
+    #[tokio::test]
+    async fn unsloth_studios_list_failing_isnt_not_loaded() {
+        let base = local_server(|path| match path {
+            "/v1/status" => (200, r#"{"serving":["b-GGUF:Q4_K_M"]}"#),
+            _ => (500, r#"{"detail":"scan failed"}"#),
+        })
+        .await;
+        let server = LocalServer::open_ai_compatible(&base, None).await.unwrap();
+        assert!(server.state("a/b-GGUF").await.is_err());
     }
 
     /// A model as OpenRouter's list had it on 2026-11-19, with `reasoning` as given.

@@ -38,8 +38,8 @@ export interface CanvasBrush {
   color: string
 }
 export type InspectorSection = 'copy' | 'type' | 'layers'
-// Fork: Previous page and Next page.
-export type ShortcutAction = CanvasTool | 'fit' | 'previous_page' | 'next_page'
+// Fork: Previous page and Next page, and Read mode's original page.
+export type ShortcutAction = CanvasTool | 'fit' | 'previous_page' | 'next_page' | 'original'
 export type Shortcuts = Record<ShortcutAction, string>
 export type PipelineScope = 'page' | 'selected-pages' | 'project'
 export const pipelineStages: readonly Stage[] = ['detection', 'ocr', 'translation', 'inpainting']
@@ -98,6 +98,8 @@ export const defaultShortcuts: Shortcuts = {
   // Fork: keys that aren't a character are kept by their `KeyboardEvent.key` name, lowercased.
   previous_page: 'pageup',
   next_page: 'pagedown',
+  // Fork: held in Read mode, the page as it was imported.
+  original: 'o',
 }
 
 // Fork: the names a shortcut shows for the keys that aren't a character.

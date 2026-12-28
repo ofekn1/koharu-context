@@ -50,7 +50,8 @@ export function ResourceMonitor() {
                   <MemoryStick className='size-3.5 shrink-0' />
                   {ram}
                 </span>
-                <span className='flex h-7 w-14 items-center justify-between rounded-lg bg-primary/[0.07] px-1.5 hover:bg-primary/[0.1] hover:text-foreground'>
+                {/* Fork: a narrow page rail has room for one; the tooltip gives both. */}
+                <span className='flex h-7 w-14 items-center justify-between rounded-lg bg-primary/[0.07] px-1.5 hover:bg-primary/[0.1] hover:text-foreground @max-[156px]:hidden'>
                   <Cpu className='size-3.5 shrink-0' />
                   {cpu}
                 </span>

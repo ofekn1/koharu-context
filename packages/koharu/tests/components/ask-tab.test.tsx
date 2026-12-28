@@ -21,6 +21,7 @@ import {
 const project = { name: 'chapter', revision: 1, active_page: 'page-1' } as unknown as ProjectInfo
 const cloud: SendModel = { source: 'open_router', model: 'a/model', effort: null }
 const local: SendModel = { source: 'lm_studio', model: 'qwen', effort: null }
+const unsloth: SendModel = { source: 'ollama', model: 'a/gemma-GGUF', effort: null }
 const layers = ['layer-1', 'layer-2', 'layer-3'] as EntityId[]
 
 const send = {
@@ -125,6 +126,10 @@ function open(
   vi.spyOn(commands, 'estimateAsk').mockResolvedValue(estimate)
   vi.spyOn(commands, 'sendModelReadsImages').mockResolvedValue({ reads: false, reason: textOnly })
   vi.spyOn(commands, 'previewVersion').mockResolvedValue([])
+  vi.spyOn(commands, 'sendModelTurnsOff').mockResolvedValue(false)
+  vi.spyOn(commands, 'getLocalServer').mockImplementation(async (source) =>
+    source === 'lm_studio' ? 'lm_studio' : 'unsloth',
+  )
   queryClient.setQueryData(projectKey, project)
   return render(
     <QueryClientProvider client={queryClient}>
@@ -338,6 +343,46 @@ describe('Ask', () => {
     await vi.waitFor(() =>
       expect(asked).toHaveBeenCalledWith(1, local, expect.anything(), null, 'Why?'),
     )
+  })
+
+  it('loads an Unsloth Studio model first, since a call would not', async () => {
+    useAskState.setState({ model: unsloth })
+    vi.spyOn(commands, 'getLocalModel').mockResolvedValue({ loaded: false, context_length: null })
+    const loaded = vi
+      .spyOn(commands, 'loadLocalModel')
+      .mockResolvedValue({ loaded: true, context_length: 8192 })
+    const asked = vi.spyOn(commands, 'ask').mockResolvedValue(replied)
+    open([{ model: unsloth, name: 'Gemma' }])
+
+    // At its own context, so none is named.
+    expect(await screen.findByText('Loads it first')).toBeInTheDocument()
+    await userEvent.type(screen.getByRole('textbox', { name: 'Ask about these lines' }), 'Why?')
+    await act(() => userEvent.keyboard('{Enter}'))
+    expect(loaded).toHaveBeenCalled()
+    await vi.waitFor(() =>
+      expect(asked).toHaveBeenCalledWith(1, unsloth, expect.anything(), null, 'Why?'),
+    )
+  })
+
+  it('asks again whether a model reads images once it loads', async () => {
+    useAskState.setState({ model: unsloth })
+    let loaded = false
+    vi.spyOn(commands, 'getLocalModel').mockImplementation(async () => ({
+      loaded,
+      context_length: loaded ? 8192 : null,
+    }))
+    open([{ model: unsloth, name: 'Gemma' }])
+    vi.spyOn(commands, 'sendModelReadsImages').mockImplementation(async () =>
+      loaded ? { reads: true, reason: null } : { reads: false, reason: 'Load it first.' },
+    )
+
+    const page = await screen.findByRole('switch', { name: 'Page 7, as an image' })
+    await vi.waitFor(() => expect(screen.getByText('Load it first.')).toBeInTheDocument())
+    expect(page).toHaveAttribute('aria-disabled', 'true')
+    // Loaded in the Chapter tab, while this one stays mounted.
+    loaded = true
+    await act(() => queryClient.refetchQueries({ queryKey: ['cfmt-local-model'] }))
+    await vi.waitFor(() => expect(page).not.toHaveAttribute('aria-disabled', 'true'))
   })
 
   it('folds the setup while a first ask runs, allows Change, and folds again after a failed retry', async () => {

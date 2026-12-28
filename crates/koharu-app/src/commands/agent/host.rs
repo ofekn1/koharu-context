@@ -195,6 +195,55 @@ impl KoharuHost {
     }
 }
 
+// Fork: apart from the host, so the MCP server's size test lists the tools without an app.
+pub(crate) fn tools() -> Vec<Tool> {
+    static TOOLS: OnceLock<Vec<Tool>> = OnceLock::new();
+    TOOLS
+        .get_or_init(|| {
+            vec![
+                definition::<InspectProject>(
+                    "inspect_project",
+                    "Read the latest complete semantic project state after edits. This does not include page images.",
+                ),
+                definition::<ViewPage>(
+                    "view_page",
+                    "Render and inspect one page image. Call this only for pages whose visual appearance matters to the request.",
+                ),
+                definition::<RenamePage>("rename_page", "Rename a project page."),
+                definition::<MovePage>("move_page", "Move a page to a zero-based project index."),
+                definition::<DeletePages>("delete_pages", "Delete pages and their contents."),
+                definition::<AddTextBox>("add_text_box", "Add a paragraph text box to a page."),
+                definition::<SetText>("set_source_text", "Replace an element's source text."),
+                definition::<SetTranslation>(
+                    "set_translation",
+                    "Set an element's translation, or pass null to remove it.",
+                ),
+                definition::<SetTypography>(
+                    "set_typography",
+                    "Replace an element's typography settings. Font is a family name from available_fonts.",
+                ),
+                definition::<SetGeometry>(
+                    "set_geometry",
+                    "Replace an element's page-space polygon geometry.",
+                ),
+                definition::<SetVisibility>(
+                    "set_visibility",
+                    "Change visibility and/or opacity for elements.",
+                ),
+                definition::<DeleteElements>("delete_elements", "Delete elements and descendants."),
+                definition::<MoveElement>(
+                    "move_element",
+                    "Move an element under a page or element at a zero-based index.",
+                ),
+                definition::<RunPipeline>(
+                    "run_pipeline",
+                    "Run Koharu's configured processing pipeline for the whole project, selected pages, or selected text elements.",
+                ),
+            ]
+        })
+        .clone()
+}
+
 #[async_trait]
 impl Host for KoharuHost {
     async fn context(&self) -> Result<Value> {
@@ -202,51 +251,7 @@ impl Host for KoharuHost {
     }
 
     fn tools(&self) -> Vec<Tool> {
-        static TOOLS: OnceLock<Vec<Tool>> = OnceLock::new();
-        TOOLS
-            .get_or_init(|| {
-                vec![
-                    definition::<InspectProject>(
-                        "inspect_project",
-                        "Read the latest complete semantic project state after edits. This does not include page images.",
-                    ),
-                    definition::<ViewPage>(
-                        "view_page",
-                        "Render and inspect one page image. Call this only for pages whose visual appearance matters to the request.",
-                    ),
-                    definition::<RenamePage>("rename_page", "Rename a project page."),
-                    definition::<MovePage>("move_page", "Move a page to a zero-based project index."),
-                    definition::<DeletePages>("delete_pages", "Delete pages and their contents."),
-                    definition::<AddTextBox>("add_text_box", "Add a paragraph text box to a page."),
-                    definition::<SetText>("set_source_text", "Replace an element's source text."),
-                    definition::<SetTranslation>(
-                        "set_translation",
-                        "Set an element's translation, or pass null to remove it.",
-                    ),
-                    definition::<SetTypography>(
-                        "set_typography",
-                        "Replace an element's typography settings. Font is a family name from available_fonts.",
-                    ),
-                    definition::<SetGeometry>(
-                        "set_geometry",
-                        "Replace an element's page-space polygon geometry.",
-                    ),
-                    definition::<SetVisibility>(
-                        "set_visibility",
-                        "Change visibility and/or opacity for elements.",
-                    ),
-                    definition::<DeleteElements>("delete_elements", "Delete elements and descendants."),
-                    definition::<MoveElement>(
-                        "move_element",
-                        "Move an element under a page or element at a zero-based index.",
-                    ),
-                    definition::<RunPipeline>(
-                        "run_pipeline",
-                        "Run Koharu's configured processing pipeline for the whole project, selected pages, or selected text elements.",
-                    ),
-                ]
-            })
-            .clone()
+        tools()
     }
 
     async fn invoke(&self, call: ToolCall, control: &Control) -> Result<Invocation> {

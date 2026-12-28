@@ -84,45 +84,34 @@ pub(super) fn definitions() -> Vec<Definition> {
             name: "run_pipeline",
             group: Group::Pipeline,
             kind: Kind::Change,
-            description: "Run Koharu's pipeline (full, or one stage: detection, ocr, translation, \
-                      inpainting) on the open chapter: the whole chapter, some pages, or some text \
-                      blocks. It shows in Koharu's progress bar, where the user can stop it, and \
-                      reports progress. Each page it changes is its own undo step."
-                .to_owned(),
+            description:
+                "Run a stage of Koharu's pipeline, or all of it, on the open chapter: every page, \
+                 some pages or some blocks. The user sees the progress and can stop it. Each page \
+                 it changes is its own undo step."
+                    .to_owned(),
             schema: serde_json::to_value(schema_for!(RunPipeline)).expect("schema serializes"),
         },
         Definition {
             name: "read_page_text",
             group: Group::Pipeline,
             kind: Kind::Read,
-            description: format!(
-                "Read pages' Japanese with Detection and OCR without keeping anything: the \
-                 blocks Detection would find on each page's art and OCR's reading of each, in \
-                 reading order, with read_chapter's number, type and box. Runs on a copy of the \
-                 pages' art, so the open chapter, its blocks and its history stay as they are, \
-                 whether or not the pages have blocks already. For reading a chapter's text you \
-                 aren't going to translate, such as to match terms with an older translation; \
-                 to translate a page, use run_pipeline. It shows in Koharu's progress bar, where \
-                 the user can stop it, and loads Detection's and OCR's models (call unload when \
-                 done). At most {MOST_PAGES} pages a call, each given once. A stopped call \
-                 answers with only the pages OCR got through, and lists the others' IDs as \
-                 'unread'."
-            ),
+            description:
+                "Read pages' Japanese with Detection and OCR without keeping anything, whether or \
+                 not they have blocks: for text you won't translate, such as matching terms with \
+                 an older translation. At most 10 pages a call. When stopped, 'unread' lists the \
+                 pages it didn't get to."
+                    .to_owned(),
             schema: serde_json::to_value(schema_for!(ReadPageText)).expect("schema serializes"),
         },
         Definition {
             name: "unload",
             group: Group::Pipeline,
             kind: Kind::Frees,
-            description: "Free the GPU of every model Koharu loaded, as Unload beside Run does: \
-                          Detection's, OCR's and Inpainting's, read_with's engine, and the \
-                          translate model beside Run (in LM Studio or Ollama too). Call it when \
-                          done with run_pipeline or read_with, before a model on this PC needs \
-                          the GPU. The next run loads what it needs again. Changes no chapter; \
-                          answers with what it unloaded, and with server_error when LM Studio or \
-                          Ollama couldn't unload the translate model (Koharu's own are freed \
-                          anyway)."
-                .to_owned(),
+            description:
+                "Free the GPU of every model Koharu loaded, read_with's engine and the translate \
+                 model beside Run (in LM Studio or Ollama too) included. Call it when done with \
+                 run_pipeline, read_page_text or read_with."
+                    .to_owned(),
             schema: serde_json::to_value(schema_for!(NoArguments)).expect("schema serializes"),
         },
     ]

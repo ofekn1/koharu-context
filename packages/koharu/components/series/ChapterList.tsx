@@ -11,7 +11,8 @@ import { Tooltip, TooltipContent, TooltipTrigger } from '@koharu/ui/components/t
 import { cn } from '@koharu/ui/lib/utils'
 
 import { chapterOpened } from './api'
-import { ExportMenu } from './ExportMenu'
+import { useSeriesExport } from './export'
+import { ExportButton } from './ExportMenu'
 import { chapterBadge, plural, when, type Badge } from './format'
 
 const tones: Record<Badge['tone'], string> = {
@@ -56,7 +57,7 @@ export function ChapterList({
   onDelete: (chapter: string) => void
 }) {
   const [opening, setOpening] = useState<string | null>(null)
-  const [exporting, setExporting] = useState(false)
+  const { exporting } = useSeriesExport()
   // Chapter IDs, kept in the list's order. A deleted chapter drops out by itself.
   const [picked, setPicked] = useState<ReadonlySet<string>>(new Set())
   const selected = chapters.map((chapter) => chapter.id).filter((id) => picked.has(id))
@@ -102,17 +103,18 @@ export function ChapterList({
       {selected.length > 0 && (
         <div className='mb-2 flex items-center gap-2 text-[11px]'>
           <span className='text-muted-foreground tabular-nums'>{selected.length} selected</span>
-          <ExportMenu
+          <ExportButton
             series={series}
             chapters={selected}
-            onExporting={setExporting}
-            trigger={
-              <Button size='sm' variant='outline' className='text-[11px]' disabled={busy}>
-                {exporting ? <LoaderCircle className='animate-spin' /> : <Download />}
-                Export these chapters
-              </Button>
-            }
-          />
+            label='Export these chapters'
+            size='sm'
+            variant='outline'
+            className='text-[11px]'
+            disabled={busy}
+          >
+            {exporting ? <LoaderCircle className='animate-spin' /> : <Download />}
+            Export these chapters
+          </ExportButton>
           <Button
             size='sm'
             variant='ghost'
@@ -170,24 +172,18 @@ export function ChapterList({
                   {chapter.edited ? when(chapter.edited) : '—'}
                 </span>
               </button>
-              <ExportMenu
+              <ExportButton
                 series={series}
                 chapters={[chapter.id]}
-                onExporting={setExporting}
-                trigger={
-                  <Button
-                    type='button'
-                    size='icon-sm'
-                    variant='ghost'
-                    className='size-7 shrink-0 text-muted-foreground opacity-0 group-hover:opacity-100 hover:text-foreground focus-visible:opacity-100 data-popup-open:opacity-100'
-                    aria-label={`Export ${chapter.id}`}
-                    title={`Export ${chapter.id}`}
-                    disabled={!openable || busy}
-                  >
-                    <Download className='size-3.5' />
-                  </Button>
-                }
-              />
+                label={`Export ${chapter.id}`}
+                size='icon-sm'
+                variant='ghost'
+                className='size-7 shrink-0 text-muted-foreground opacity-0 group-hover:opacity-100 group-has-data-popup-open:opacity-100 hover:text-foreground focus-visible:opacity-100'
+                aria-label={`Export ${chapter.id}`}
+                disabled={!openable || busy}
+              >
+                <Download className='size-3.5' />
+              </ExportButton>
               <Button
                 type='button'
                 size='icon-sm'

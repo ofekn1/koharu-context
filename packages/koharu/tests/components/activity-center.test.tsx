@@ -85,7 +85,25 @@ describe('a download under way', () => {
     receiveDownload({ ...model, completed: 0 })
     receiveDownload({ ...other, completed: 1e9 - 2e6 })
     show()
-    second({ ...model, completed: 1e6 }, { ...other, completed: 1e9, state: 'finished' })
+    second(
+      { ...model, completed: 1e6 },
+      { ...other, completed: 1e9 },
+      { ...other, completed: 0, total: 0, state: 'finished' },
+    )
+    expect(screen.getByText('3.0 MB/s')).toBeInTheDocument()
+  })
+
+  it('leaves out the bytes that never came of a file dropped beside another', () => {
+    const other = { ...model, id: 2, name: 'other.gguf', total: 1e9 }
+    receiveDownload({ ...model, completed: 0 })
+    receiveDownload({ ...other, completed: 0 })
+    show()
+    // The window is told of a dropped download as finished, short of its last bytes.
+    second(
+      { ...model, completed: 1e6 },
+      { ...other, completed: 2e6 },
+      { ...other, completed: 0, total: 0, state: 'finished' },
+    )
     expect(screen.getByText('3.0 MB/s')).toBeInTheDocument()
   })
 

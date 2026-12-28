@@ -133,6 +133,16 @@ export function reviewChapter(): Promise<void> {
   )
 }
 
+/** Leaves the user's note from Read mode on a block, in place of the one it has, as one undo
+ * step. Rejects when it fails, after the error toast. */
+export async function leaveNote(layer: EntityId, note: string): Promise<void> {
+  try {
+    await call(commands.leaveBlockNote, layer, note)
+  } finally {
+    await refresh(projectKey, pageKey)
+  }
+}
+
 /** Clears one of a block's flags as one undo step. */
 export function clearFlag(layer: EntityId, flag: LineFlag): Promise<void> {
   return call(commands.clearBlockFlag, layer, flag).then(
@@ -364,7 +374,9 @@ export function useArrowSteps(enabled: boolean): void {
     const onFlag = (event: KeyboardEvent) => {
       if (shortcutKey(event) !== 'f' || event.altKey || event.ctrlKey || event.metaKey) return
       if (event.defaultPrevented || event.repeat) return
-      if (Object.values(useKoharuStore.getState().shortcuts).includes('f')) return
+      // The original page's key works in Read mode alone, so it takes nothing here.
+      const { original: _, ...taken } = useKoharuStore.getState().shortcuts
+      if (Object.values(taken).includes('f')) return
       const focused = document.activeElement
       if (focused instanceof HTMLElement && focused.closest(`${FIELDS}, [role="dialog"]`)) return
       event.preventDefault()

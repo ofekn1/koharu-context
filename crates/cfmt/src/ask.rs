@@ -749,6 +749,9 @@ pub async fn reply(
                         "the model ran out of room before it answered, most often by thinking too long: on this PC, load it with more context. The call is in {run}'s run log"
                     );
                 }
+                if let Some(error) = &run_log.error {
+                    bail!("{error}. The call is in {run}'s run log");
+                }
                 bail!("the model gave no answer: the call is in {run}'s run log");
             };
             parsed = Some(match parsed {
@@ -1097,7 +1100,7 @@ mod tests {
     use super::*;
     use crate::send::{
         Held,
-        tests::{Replies, block, info, series},
+        tests::{BUSY, Down, Replies, block, info, series},
     };
 
     fn held(mut block: ChapterBlock, text: &str) -> ChapterBlock {
@@ -1252,6 +1255,42 @@ mod tests {
         let broken = parse("Try these.\n<versions>[{\"1-1\": ", &["1-1"]);
         assert_eq!(broken.text, "Try these.");
         assert!(broken.problem.is_some());
+    }
+
+    #[tokio::test]
+    async fn a_failed_call_gives_its_reason_and_an_empty_reply_says_so() {
+        let folder = tempfile::tempdir().unwrap();
+        let runs = Runs::new(folder.path());
+        let asks = Asks::new(folder.path());
+        let blocks = [held(block(1, "はい", None), "Yes")];
+        let setup = setup(&blocks, &[0]);
+        let prepared = prepare(&series(), "ch01", &blocks, true, &setup).unwrap();
+        let mut ask = asks.new_ask("test", "ch01", setup).unwrap();
+        for (replies, reason) in [
+            (VecDeque::new(), BUSY),
+            (
+                VecDeque::from([Ok(String::new())]),
+                "the model gave no answer",
+            ),
+        ] {
+            let error = reply(
+                &mut Down(Replies(replies, 0)),
+                &info(),
+                &SendModel::default(),
+                1.0,
+                &runs,
+                &prepared,
+                &mut ask,
+                "Why?",
+                &Control::default(),
+            )
+            .await
+            .unwrap_err()
+            .to_string();
+            assert!(error.starts_with(reason), "{error}");
+            assert!(error.ends_with("'s run log"), "{error}");
+        }
+        assert!(ask.turns.is_empty());
     }
 
     #[tokio::test]

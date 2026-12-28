@@ -56,6 +56,7 @@ import {
   sameAddress,
   siteChaptersQuery,
   startAdding,
+  useSameTitle,
   useSiteChapters,
   type MissingChapter,
 } from './sites'
@@ -553,8 +554,9 @@ function SiteCover({
 }
 
 /** A site's series page: its cover, title and chapters in the site's order. A series not in
- * Koharu offers New series from this and Link to a series you have; one that is names it, and a
- * pasted chapter it hasn't got can be added to it. */
+ * Koharu offers New series from this and Link to a series you have, and says so when one you have
+ * has its title, as from another site; one that is names it, and a pasted chapter it hasn't got
+ * can be added to it. */
 function SitePage({ url, onBack }: { url: string; onBack: () => void }) {
   const listing = useSiteChapters(url)
   const list = useSeriesList().data ?? []
@@ -652,6 +654,7 @@ function Listed({
   const [adding, setAdding] = useState(false)
   const [error, setError] = useState<string | null>(null)
   const linkingSeries = useSeries(linking).data?.series
+  const alike = useSameTitle(list, !owner && listed.series ? listed.title : null)
 
   const locked = listed.chapters.filter((chapter) => chapter.locked).length
   const title = listed.title ?? listed.chapters[0]?.title ?? listed.site
@@ -715,7 +718,12 @@ function Listed({
               </>
             ) : listed.series ? (
               <>
-                <Button size='sm' className='text-[11px]' onClick={() => setMaking(true)}>
+                <Button
+                  size='sm'
+                  variant={alike ? 'outline' : 'default'}
+                  className='text-[11px]'
+                  onClick={() => setMaking(true)}
+                >
                   <Plus />
                   New series from this
                 </Button>
@@ -759,6 +767,43 @@ function Listed({
       </header>
 
       {error && <p className='mt-3 text-[11px] text-destructive'>{error}</p>}
+
+      {alike && (
+        <div
+          role='status'
+          className='mt-5 flex flex-wrap items-center gap-x-3.5 gap-y-2.5 rounded-lg border border-primary/25 bg-primary/[0.07] px-3.5 py-3'
+        >
+          <Cover id={alike.id} title={alike.title} version={alike.cover} className='w-9 rounded' />
+          {/* Under this width the buttons go below, so the series' name isn't cut short. */}
+          <div className='min-w-0 flex-[1_1_22rem]'>
+            <p className='truncate text-[12px] font-semibold'>
+              You may have this already: {alike.title}
+            </p>
+            <p className={quiet}>
+              Same title{alike.site && ` on ${alike.site}`}, with{' '}
+              {plural(alike.chapters, 'chapter')} in Koharu.
+            </p>
+          </div>
+          <div className='ml-auto flex shrink-0 items-center gap-2'>
+            <Button
+              size='sm'
+              variant='outline'
+              className='text-[11px]'
+              onClick={() => select(alike.id)}
+            >
+              Open it
+            </Button>
+            <Button
+              size='sm'
+              variant='outline'
+              className='text-[11px]'
+              onClick={() => setLinking(alike.id)}
+            >
+              {alike.site_url ? 'Switch its site…' : 'Link it to this site…'}
+            </Button>
+          </div>
+        </div>
+      )}
 
       <ul aria-label={title} className='mt-6 grid border-t border-border/60'>
         {listed.chapters.map((chapter, index) => {

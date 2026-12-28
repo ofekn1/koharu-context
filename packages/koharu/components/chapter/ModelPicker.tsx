@@ -2,7 +2,7 @@
 
 import { useState, type ReactNode } from 'react'
 
-import type { ChapterSend, SendModel } from '@koharu/bridge/protocol'
+import type { ChapterSend, LocalKind, SendModel } from '@koharu/bridge/protocol'
 import {
   Select,
   SelectContent,
@@ -15,6 +15,7 @@ import {
 } from '@koharu/ui/components/select'
 
 import { errorText } from '../series/format'
+import { SERVERS, useLocalModel, useLocalServer } from './models'
 import { ModelsDialog } from './ModelsDialog'
 import {
   EFFORTS,
@@ -59,22 +60,23 @@ export function useCallModel(send: ChapterSend, picked: SendModel | null): SendM
 const sameCall = (a: SendModel, b: SendModel | null) =>
   b !== null && pickKey(a) === pickKey(b) && (a.effort ?? null) === (b.effort ?? null)
 
-/** Where `model` runs, as the line under the picker says it. */
-export function whereItRuns(model: SendModel): string {
+/** Where `model` runs, as the line under the picker says it: on this PC, through the server that
+ * answers there, `server`, while it isn't known yet the provider's. */
+export function whereItRuns(model: SendModel, server?: LocalKind): string {
   switch (model.source) {
     case 'open_router':
       return 'on OpenRouter'
     case 'lm_studio':
       return 'on this PC, through LM Studio'
     case 'ollama':
-      return 'on this PC, through Ollama'
+      return `on this PC, through ${SERVERS[server ?? 'open_ai_compatible']}`
     default:
       return `on your ${HOSTED[model.source]} key`
   }
 }
 
 /** The model a call goes to, for Send and Ask alike: Send's own and the others that
- * passed the harness's bar on OpenRouter, a model LM Studio or Ollama has on this PC, or one a hosted API lists on
+ * passed the harness's bar on OpenRouter, a model a server on this PC has, or one a hosted API lists on
  * the user's key, as *Choose models* shows or hides them, which also turns on any other
  * OpenRouter model. Picking one sets its effort, which can then be changed. *Set as default*
  * saves the model at its effort as the one both pickers start on, and the list marks it. Under
@@ -90,7 +92,11 @@ export function ModelPicker({
 }) {
   const models = useSendModels()
   const saved = useDefaultSendModel().data ?? null
-  const turnsOff = useTurnsOff(model)
+  const server = useLocalServer(model.source)
+  // Unsloth Studio says whether reasoning turns off only for a loaded model, so it's asked again
+  // once the model loads.
+  const local = useLocalModel(model)
+  const turnsOff = useTurnsOff(model, local.data?.loaded)
   const choices = models.data ?? []
   const [choosing, setChoosing] = useState(false)
   const listed = choices.find((choice) => pickKey(choice.model) === pickKey(model))
@@ -136,7 +142,7 @@ export function ModelPicker({
                 ? models.isPending
                   ? 'Asking for models…'
                   : isLocal(model)
-                    ? `${model.model}: ${model.source === 'lm_studio' ? 'LM Studio' : 'Ollama'} doesn't answer. Is it running?`
+                    ? `${model.model}: ${model.source === 'lm_studio' ? 'LM Studio' : SERVERS.open_ai_compatible} doesn't answer. Is it running?`
                     : 'No model: add a key in Settings, Providers, or choose models'
                 : (listed?.name ?? model.model)}
             </SelectValue>
@@ -154,8 +160,8 @@ export function ModelPicker({
               {!onPc.length && (
                 <SelectItem value='none' disabled>
                   {models.isPending
-                    ? 'Asking LM Studio and Ollama…'
-                    : 'None shown: start LM Studio or Ollama, or choose models'}
+                    ? 'Asking the servers on this PC…'
+                    : 'None shown: start LM Studio, Ollama or Unsloth Studio, or choose models'}
                 </SelectItem>
               )}
             </SelectGroup>
@@ -198,7 +204,7 @@ export function ModelPicker({
       </div>
       {listed && (
         <span className='text-[12px] leading-[17px] text-muted-foreground'>
-          {whereItRuns(model)}
+          {whereItRuns(model, server.data)}
           {detail}
         </span>
       )}

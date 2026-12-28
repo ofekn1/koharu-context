@@ -34,6 +34,8 @@ import { SelectedTags, TagFields } from '@/components/chapter/TagFields'
 import { ColorWell } from '@/components/controls/ColorWell'
 import { CommitTextarea } from '@/components/controls/CommitTextarea'
 import { FontPicker } from '@/components/controls/FontPicker'
+import { ResizeEdge } from '@/components/controls/ResizeEdge'
+import { useSizes } from '@/components/controls/sizes'
 import { call } from '@/lib/backend'
 import {
   expandLayerSelection,
@@ -125,14 +127,40 @@ export function Inspector() {
         <h2 className='text-[10px] font-semibold'>{t('inspector.type')}</h2>
       </div>
 
-      <section className='h-48 min-w-0 shrink-0 overflow-hidden border-b'>
+      <TypeSection>
         <TypeInspector />
-      </section>
+      </TypeSection>
 
       <section className='flex min-h-0 flex-1 flex-col'>
         <LayersInspector />
       </section>
     </aside>
+  )
+}
+
+/** The type section's height until it's dragged. */
+const TYPE_HEIGHT = 192
+
+/** The type section at the height the user dragged it to. Room is kept below it for a few layers,
+ * however low the window. Apart from what's in it, so a drag redraws only the height. */
+function TypeSection({ children }: { children: React.ReactNode }) {
+  const { t } = useTranslation()
+  const height = useSizes((sizes) => sizes.type) ?? TYPE_HEIGHT
+  return (
+    <section
+      className='relative max-h-[calc(100%-200px)] min-h-30 min-w-0 shrink-0 border-b'
+      style={{ height }}
+    >
+      <div className='h-full overflow-hidden'>{children}</div>
+      <ResizeEdge
+        part='type'
+        label={t('inspector.resizeType')}
+        edge='bottom'
+        initial={TYPE_HEIGHT}
+        min={120}
+        max={640}
+      />
+    </section>
   )
 }
 

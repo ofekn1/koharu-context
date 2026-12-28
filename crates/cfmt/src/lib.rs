@@ -10,6 +10,7 @@ pub mod agent;
 pub mod ask;
 pub mod backup;
 pub mod cast_csv;
+pub mod cast_edit;
 pub mod contract;
 pub mod export;
 pub mod flags;

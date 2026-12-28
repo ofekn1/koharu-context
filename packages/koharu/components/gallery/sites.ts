@@ -5,11 +5,17 @@
 // site again. Adding several runs here, outside the series home, so leaving the page doesn't stop
 // it: the progress then carries on as a toast.
 
-import { useQuery } from '@tanstack/react-query'
+import { useQueries, useQuery } from '@tanstack/react-query'
 import { Channel } from '@tauri-apps/api/core'
 import { create } from 'zustand'
 
-import { commands, type Series, type SiteChapter, type SitePages } from '@koharu/bridge/protocol'
+import {
+  commands,
+  type Series,
+  type SeriesSummary,
+  type SiteChapter,
+  type SitePages,
+} from '@koharu/bridge/protocol'
 import { toast } from '@koharu/ui/components/toast'
 
 import { refreshSeries } from '../series/api'
@@ -40,6 +46,37 @@ export function sameAddress(url: string): string {
   } catch {
     return url.trim()
   }
+}
+
+/** A title as two sites' are compared: its letters and digits alone, since they space and punctuate
+ * the same title differently and mix full-width letters with plain ones. */
+function titleKey(title: string | null | undefined): string {
+  return (title ?? '')
+    .normalize('NFKC')
+    .toLowerCase()
+    .replace(/[^\p{L}\p{M}\p{N}]/gu, '')
+}
+
+/** The series in Koharu titled `title`, or that its own site titles so, as its title in Koharu is
+ * often the English one. The sites are asked only when no title in Koharu matches, and the gallery's
+ * first page has mostly asked them already. Only a suggestion, as two series can share a title. */
+export function useSameTitle(
+  list: SeriesSummary[],
+  title: string | null,
+): SeriesSummary | undefined {
+  const key = titleKey(title)
+  const others = key ? list.filter((entry) => !entry.error) : []
+  const known = others.find((entry) => titleKey(entry.title) === key)
+  const urls = known
+    ? []
+    : [...new Set(others.flatMap((entry) => (entry.site_url ? [entry.site_url] : [])))]
+  const sites = useQueries({ queries: urls.map((url) => siteChaptersQuery(url)) })
+  if (known) return known
+  const same = urls.find((_, index) => {
+    const listed = sites[index]?.data
+    return listed?.kind === 'listed' && titleKey(listed.title) === key
+  })
+  return same === undefined ? undefined : others.find((entry) => entry.site_url === same)
 }
 
 /** The series whose home opens next with its site chapters dropped down, as a series the gallery

@@ -18,6 +18,7 @@ Turned on, the Gallery and its places show at once. Signing in to a site needs a
 |---|---|---|
 | pixiv Comic | Popular, Latest | Optional |
 | カドコミ (Comic Walker) | Popular, Latest | Optional |
+| ガンガンONLINE | Ongoing | None |
 | 少年ジャンプ＋ | Latest, Ongoing | Optional |
 | となりのヤングジャンプ | Ongoing | None |
 | コミックDAYS | Ongoing | Optional |
@@ -29,6 +30,13 @@ Turned on, the Gallery and its places show at once. Signing in to a site needs a
 | コミックガルド | Ongoing | Optional |
 | コミック アース・スター | Ongoing | Optional |
 | コミックトレイル | Ongoing | None |
+| 一迅プラス | Ongoing | Optional |
+| FEEL web | Ongoing | None |
+| COMIC Y-OURS | Ongoing | None |
+| COMIC OGYAAA!! | Ongoing | None |
+| OUR FEEL | Ongoing | None |
+| まんがタイムSquare | Ongoing | None |
+| Seasons | Ongoing | None |
 | WEBTOON | Popular | None |
 | 네이버 웹툰 (Naver Webtoon) | Popular | Optional |
 

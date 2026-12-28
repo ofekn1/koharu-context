@@ -273,6 +273,24 @@ pub fn run(context: tauri::Context<CefRuntime>) -> Result<()> {
                                         error: None,
                                     }
                                 }
+                                // The window's row goes, as a finished one's does: what it was
+                                // for failed, and that row says why.
+                                koharu_runtime::download::Event::Dropped { id } => {
+                                    tracing::info!(
+                                        target: "koharu_metrics",
+                                        metric = "download_result",
+                                        resource = "runtime",
+                                        outcome = "dropped",
+                                    );
+                                    Download {
+                                        id,
+                                        state: DownloadState::Finished,
+                                        name: None,
+                                        completed: 0,
+                                        total: 0,
+                                        error: None,
+                                    }
+                                }
                                 koharu_runtime::download::Event::Failed { id, name, error } => {
                                     tracing::info!(
                                         target: "koharu_metrics",

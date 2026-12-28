@@ -275,9 +275,8 @@ impl Project {
     }
 
     pub(crate) async fn open(name: String, path: PathBuf) -> Result<Self> {
-        let session = Session::open(&path)
-            .await
-            .with_context(|| format!("failed to open {}", path.display()))?;
+        // Fork: waits while a read of the chapter, such as an agent's, has it open.
+        let session = super::chapter::open_saved(&path).await?;
         Ok(Self::new(session, name))
     }
 

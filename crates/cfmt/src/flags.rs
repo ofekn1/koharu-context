@@ -19,6 +19,8 @@ use specta::Type;
 
 /// The longest note, in characters.
 pub const MAX_NOTE: usize = 2000;
+/// What a note left in Read mode with nothing typed says.
+const BLANK_NOTE: &str = "Look at this line";
 /// The most flags one line holds.
 const MAX_FLAGS: usize = 32;
 
@@ -46,6 +48,8 @@ pub enum Check {
     Draft,
     /// The overflow check: the English overflows its box, or is set below a readable size.
     Overflow,
+    /// The user's own note from Read mode, one a line.
+    Reader,
 }
 
 impl Check {
@@ -60,6 +64,7 @@ impl Check {
             Self::Ellipsis => "ellipsis",
             Self::Draft => "draft",
             Self::Overflow => "overflow",
+            Self::Reader => "reader",
         }
     }
 
@@ -67,7 +72,7 @@ impl Check {
     /// flag, and none is cleared by hand. A note stays until the user clears it.
     pub fn computed(self) -> bool {
         match self {
-            Self::Agent => false,
+            Self::Agent | Self::Reader => false,
             Self::Stale
             | Self::Glossary
             | Self::Japanese
@@ -90,7 +95,7 @@ impl Check {
             | Self::Empty
             | Self::Ellipsis
             | Self::Draft => true,
-            Self::Agent | Self::Overflow => false,
+            Self::Agent | Self::Overflow | Self::Reader => false,
         }
     }
 }
@@ -218,6 +223,34 @@ pub fn raise(snapshot: &Snapshot, layer: EntityId, check: Check, note: &str) -> 
     }
     flags.push(flag);
     Ok(snapshot.patch(|edit| edit.set(content, &LineFlags { flags }))?)
+}
+
+/// The patch that leaves the user's note from Read mode on `layer`'s block, in place of the one it
+/// has. A blank note says only to look at the line. None when the block has that note already.
+pub fn leave_note(snapshot: &Snapshot, layer: EntityId, note: &str) -> Result<Option<Patch>> {
+    let content = content(snapshot, layer)?;
+    let note = match note.trim() {
+        "" => BLANK_NOTE,
+        note => note,
+    };
+    if note.chars().count() > MAX_NOTE {
+        bail!("the note is longer than {MAX_NOTE} characters");
+    }
+    let held = read(snapshot, content)?;
+    let flag = LineFlag {
+        check: Check::Reader,
+        note: note.to_owned(),
+    };
+    let flags = put(held.clone(), Check::Reader, Some(flag.clone()));
+    if flags == held {
+        if held.contains(&flag) {
+            return Ok(None);
+        }
+        bail!("the line has {MAX_FLAGS} flags already: clear some first");
+    }
+    Ok(Some(
+        snapshot.patch(|edit| edit.set(content, &LineFlags { flags }))?,
+    ))
 }
 
 /// The patch that clears `flag` from `layer`'s block, or None when the block hasn't it (another
@@ -474,6 +507,45 @@ mod tests {
             .unwrap();
         assert_eq!(flags(&session, layer).len(), 2);
         assert_eq!(flags(&session, layer)[0].note, "misread kanji");
+    }
+
+    #[tokio::test]
+    async fn a_line_has_one_note_from_read_mode_which_only_a_clear_takes() {
+        let mut session = Session::memory().await.unwrap();
+        let layer = block(&mut session).await;
+        let agent = raise(&session.snapshot(), layer, Check::Agent, "a flag").unwrap();
+        let cause = Cause::user("test");
+        session.commit(agent, &cause, Step::Own).await.unwrap();
+        let notes = |session: &Session| {
+            flags(session, layer)
+                .into_iter()
+                .map(|flag| (flag.check, flag.note))
+                .collect::<Vec<_>>()
+        };
+        let agent = (Check::Agent, "a flag".to_owned());
+        // Nothing typed still marks the line, and a second note replaces the first.
+        for (typed, held) in [(" ", BLANK_NOTE), (" too formal ", "too formal")] {
+            let patch = leave_note(&session.snapshot(), layer, typed)
+                .unwrap()
+                .unwrap();
+            session.commit(patch, &cause, Step::Own).await.unwrap();
+            assert_eq!(
+                notes(&session),
+                [agent.clone(), (Check::Reader, held.to_owned())]
+            );
+        }
+        assert!(
+            leave_note(&session.snapshot(), layer, "too formal")
+                .unwrap()
+                .is_none()
+        );
+        assert!(leave_note(&session.snapshot(), layer, &"x".repeat(MAX_NOTE + 1)).is_err());
+        assert!(answer(&session.snapshot(), layer, Check::Reader).is_err());
+
+        let note = flags(&session, layer)[1].clone();
+        let patch = clear(&session.snapshot(), layer, &note).unwrap().unwrap();
+        session.commit(patch, &cause, Step::Own).await.unwrap();
+        assert_eq!(notes(&session), [agent]);
     }
 
     #[tokio::test]

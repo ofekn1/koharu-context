@@ -50,6 +50,7 @@ export const CHECK_NAME: Record<Check, string> = {
   glossary: 'Glossary',
   ellipsis: 'Ellipses',
   overflow: 'Overflow',
+  reader: 'Reader',
 }
 
 /** Checks that own their flags (`Check::computed`), each with what makes a line pass: a flag goes

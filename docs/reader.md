@@ -6,7 +6,7 @@ It's Koharu's reader (added in Koharu 0.93), without the gallery's per-chapter r
 
 ## Read and Edit
 
-**Read** and **Edit** sit at the right of the title bar while a chapter is open. **Read** hides the page list, the panels and the tools; nothing can be edited while reading, and the Edit and Process menus and File's imports wait until you're back. **Edit** returns to the editor on the page you were reading, the first page of the spread. Closing the chapter leaves Read mode, so the next chapter opens in the editor.
+**Read** and **Edit** sit at the right of the title bar while a chapter is open. **Read** hides the page list, the panels and the tools; nothing can be edited while reading, apart from [notes on a line](#notes-on-a-line), and the Edit and Process menus and File's imports wait until you're back. **Edit** returns to the editor on the page you were reading, the first page of the spread. Closing the chapter leaves Read mode, so the next chapter opens in the editor.
 
 ## Turning pages
 
@@ -19,6 +19,18 @@ Manga turns right to left, so the left half of the page and `←` go forward, an
 | First or last page | `Home`, `End` |
 
 One wheel gesture turns one page or spread, however many steps it scrolls. A turn at the first or last page stays where it is.
+
+## The original page
+
+Hold `O` to see the pages on screen as they were imported, before the cleanup and the lettering. Let go and the English is back. The key can be changed in *Settings → Shortcuts*.
+
+## Notes on a line
+
+A line that reads wrong can be marked without leaving the page. Right-click its text, type what's wrong and press `Enter`. With nothing typed, the note says *Look at this line*. `Shift+Enter` starts a new line, and `Escape` closes the box without saving. A left click still only turns the page.
+
+A line with a note carries a small flag. Point at it to read the note, change it with **Edit** or remove it with **Clear note**. A line holds one note.
+
+Back in the editor, the notes are under Review's *Flagged* filter, as **Reader**. `F` and `Shift+F` step through the flagged lines, and a note stays until it's cleared.
 
 ## Two-page spreads
 

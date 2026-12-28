@@ -17,6 +17,7 @@ import { Switch } from '@koharu/ui/components/switch'
 
 import { remember, remembered } from '../series/api'
 import { errorText } from '../series/format'
+import { useLocalServer } from './models'
 import { HOSTED, type HostedSource, setModelShown, useModelSwitches } from './send'
 
 /** The sources in the order the list shows them. */
@@ -27,8 +28,14 @@ const SOURCES: { source: Source; label: string }[] = [
     label: `${name}, on your key`,
   })),
   { source: 'lm_studio', label: 'LM Studio, on this PC' },
-  { source: 'ollama', label: 'Ollama, on this PC' },
+  { source: 'ollama', label: 'OpenAI-compatible server, on this PC' },
 ]
+
+/** The OpenAI-compatible provider's label, naming the server that answers there. */
+const COMPATIBLE: Record<string, string> = {
+  ollama: 'Ollama, on this PC',
+  unsloth: 'Unsloth Studio, on this PC',
+}
 
 /** The sources folded shut, kept across restarts: OpenRouter's list is long. */
 const FOLDED = 'koharu-fork.send.models-folded'
@@ -44,6 +51,7 @@ function foldedAtStart(): Set<Source> {
  * starts on until turned off. Listing them is free: nothing is sent. */
 export function ModelsDialog({ open, onClose }: { open: boolean; onClose: () => void }) {
   const switches = useModelSwitches(open)
+  const compatible = useLocalServer('ollama', open).data
   const [search, setSearch] = useState('')
   const [folded, setFolded] = useState(foldedAtStart)
   const fold = (source: Source) => {
@@ -64,14 +72,14 @@ export function ModelsDialog({ open, onClose }: { open: boolean; onClose: () => 
       )
       return {
         source,
-        label,
+        label: (source === 'ollama' && compatible && COMPATIBLE[compatible]) || label,
         shown: all.filter((entry) => entry.shown).length,
         total: all.length,
         listed: all.filter(found),
         failure: failureText(source, switches.data?.failed ?? []),
       }
     })
-  }, [switches.data, search])
+  }, [switches.data, search, compatible])
 
   if (!open) return null
   return (

@@ -15,6 +15,7 @@ use url::Url;
 /// Each site, by its extension's id, and a search that finds series there.
 const SITES: &[(&str, &str)] = &[
     ("comic-walker", "恋"),
+    ("gangan-online", "の"),
     ("naver-webtoon", "연애"),
     ("pixiv-comic", "恋"),
     ("webtoons", "love"),
@@ -29,6 +30,13 @@ const SITES: &[(&str, &str)] = &[
     ("comic-gardo", "の"),
     ("comic-earthstar", "の"),
     ("comic-trail", "の"),
+    ("ichicomi", "の"),
+    ("feelweb", "の"),
+    ("comic-y-ours", "の"),
+    ("comic-ogyaaa", "の"),
+    ("ourfeel", "の"),
+    ("mangatime-square", "の"),
+    ("comic-seasons", "の"),
 ];
 
 /// How many of a site's series to try for one with a free chapter.

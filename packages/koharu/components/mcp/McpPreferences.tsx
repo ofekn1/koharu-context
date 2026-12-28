@@ -19,9 +19,13 @@ const groups = [
   [
     'page_editing',
     'Page editing',
-    'Rename, move and delete pages; add (with OCR), edit, move and delete blocks',
+    'Write lines, add (with OCR), move, letter and delete blocks, and set the reading order',
   ],
-  ['chapters', 'Chapters', 'List the series, open a chapter, read it, and look at its pages'],
+  [
+    'chapters',
+    'Chapters',
+    'List the series, set their text, glossary and fonts, open a chapter, read it, and look at its pages',
+  ],
   ['pipeline', 'Pipeline', 'Run Detect, OCR, Translate and Inpaint'],
   [
     'checks',
@@ -32,6 +36,11 @@ const groups = [
     'tags',
     'Tags',
     'Set the lines’ type, speaker and who they’re spoken to, and mark them reviewed',
+  ],
+  [
+    'layout',
+    'Pages and layers',
+    'Rename, move and delete pages, restack and hide blocks, and read the whole project at once. Rarely needed, and each tool takes room in the agent’s context',
   ],
 ] as const
 

@@ -14,6 +14,8 @@ import {
 } from 'lucide-react'
 import { useEffect, useState } from 'react'
 
+import { ResizeEdge } from '@/components/controls/ResizeEdge'
+import { useSizes } from '@/components/controls/sizes'
 import { GalleryPage } from '@/components/gallery/GalleryPage'
 import { gallery } from '@/components/gallery/GalleryPreferences'
 import { useFeature } from '@/components/preferences/features'
@@ -61,6 +63,25 @@ export function SeriesHome() {
   return <SeriesBrowser />
 }
 
+/** The series list's width, and the least the page beside it keeps, in pixels. */
+const LIST = { narrowest: 200, width: 264, widest: 480, page: 560 }
+
+/** The series list at the width the user dragged it to, and the page beside it. Apart from what's
+ * in them, so a drag redraws only the widths. */
+function HomeColumns({ children }: { children: React.ReactNode }) {
+  const list = useSizes((sizes) => sizes.series) ?? LIST.width
+  return (
+    <main
+      className='grid min-h-0 flex-1 overflow-hidden bg-[var(--surface-canvas)]'
+      style={{
+        gridTemplateColumns: `clamp(${LIST.narrowest}px, ${list}px, 100% - ${LIST.page}px) minmax(0, 1fr)`,
+      }}
+    >
+      {children}
+    </main>
+  )
+}
+
 function SeriesBrowser() {
   const list = useSeriesList()
   const galleryOn = useFeature(gallery)
@@ -99,8 +120,15 @@ function SeriesBrowser() {
   }, [current, list.data, select])
 
   return (
-    <main className='grid min-h-0 flex-1 grid-cols-[264px_minmax(0,1fr)] overflow-hidden bg-[var(--surface-canvas)]'>
-      <aside className='flex min-h-0 flex-col border-r border-border/80 bg-[var(--surface-titlebar)]/55'>
+    <HomeColumns>
+      <aside className='relative flex min-h-0 flex-col border-r border-border/80 bg-[var(--surface-titlebar)]/55'>
+        <ResizeEdge
+          part='series'
+          label='Resize the series list'
+          initial={LIST.width}
+          min={LIST.narrowest}
+          max={LIST.widest}
+        />
         {/* Above the Series heading and outside the list's scroll, so it stays put. */}
         {galleryOn && (
           <div className='shrink-0 px-2 pt-2'>
@@ -249,6 +277,6 @@ function SeriesBrowser() {
       </section>
 
       <NewSeriesDialog open={creating} onOpenChange={setCreating} />
-    </main>
+    </HomeColumns>
   )
 }

@@ -1,14 +1,17 @@
 import { describe, expect, it } from 'vitest'
 
 import {
+  blockAt,
   facingSide,
   halfTurns,
   keyTurn,
   singles,
   spreadLabel,
+  spreadPlaces,
   spreadSize,
   spreads,
   turned,
+  type PlacedBlock,
 } from '@/components/editor/spreads'
 
 describe('reader spreads', () => {
@@ -83,6 +86,36 @@ describe('reader turning', () => {
     expect(turned(4, 0, -1)).toBeNull()
     expect(turned(4, 2, 5)).toBe(3)
     expect(turned(0, 0, 1)).toBeNull()
+  })
+
+  it('places the pages as the canvas does, each centred on the taller one', () => {
+    const page = { width: 800, height: 1000 }
+    const facing = { width: 780, height: 1200 }
+    expect(spreadPlaces(page, facing, 'left')).toEqual([
+      [780, 100],
+      [0, 0],
+    ])
+    expect(spreadPlaces(page, facing, 'right')).toEqual([
+      [0, 100],
+      [800, 0],
+    ])
+    expect(spreadPlaces(page, null, 'left')[0]).toEqual([0, 0])
+  })
+
+  it('takes a right-click for the smallest box it is in, or the nearest within reach', () => {
+    const placed = (layer: string, left: number, top: number, width: number, height: number) =>
+      ({ block: { layer }, frame: { left, top, width, height, angle: 0 } }) as PlacedBlock
+    const blocks = [
+      placed('whole', 0, 0, 200, 200),
+      placed('piece', 50, 50, 40, 40),
+      placed('beside', 220, 0, 100, 100),
+    ]
+    const at = (x: number, y: number) => blockAt(blocks, x, y)?.block.layer ?? null
+    expect(at(60, 60)).toBe('piece')
+    expect(at(150, 150)).toBe('whole')
+    expect(at(212, 50)).toBe('beside')
+    expect(at(330, 50)).toBe('beside')
+    expect(at(400, 300)).toBeNull()
   })
 
   it('starts from the first or the last spread when no spread shows', () => {

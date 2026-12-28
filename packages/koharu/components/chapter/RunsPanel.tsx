@@ -1,6 +1,6 @@
 'use client'
 
-import { PenLine } from 'lucide-react'
+import { BookOpenText, PenLine } from 'lucide-react'
 import { useEffect, useState } from 'react'
 
 import { pagesKey, queryClient } from '@/lib/queries'
@@ -17,7 +17,17 @@ import { Checkbox } from '@koharu/ui/components/checkbox'
 
 import { errorText } from '../series/format'
 import { cachedChapterTags, goToLayer } from './api'
-import { dollars, runLabel, runModel, STAGE1, useSendState, useWritePlan, writeRun } from './send'
+import { RunLinesDialog } from './RunLines'
+import {
+  dollars,
+  runKind,
+  runLabel,
+  runModel,
+  STAGE1,
+  useSendState,
+  useWritePlan,
+  writeRun,
+} from './send'
 
 /** The page a text layer is on, counted from 1. */
 function pageOf(layer: EntityId): number | null {
@@ -114,7 +124,7 @@ export function RunsPanel({ send }: { send: ChapterSend }) {
           Didn&apos;t load {run}
         </p>
       ))}
-      {shown && <WritePanel run={shown.run} label={runLabel(shown)} />}
+      {shown && <WritePanel run={shown.run} kind={runKind(shown)} label={runLabel(shown)} />}
       <p className='text-[11px] leading-4 break-all text-muted-foreground'>
         Each run and its log of every call are in {send.runs_folder}
       </p>
@@ -122,12 +132,18 @@ export function RunsPanel({ send }: { send: ChapterSend }) {
   )
 }
 
-function WritePanel({ run, label }: { run: string; label: string }) {
+function WritePanel({ run, kind, label }: { run: string; kind: string; label: string }) {
   const plan = useWritePlan(run)
   const { overwrite, tick } = useSendState()
+  const [reading, setReading] = useState(false)
   const [writing, setWriting] = useState(false)
   const [result, setResult] = useState<string | null>(null)
-  useEffect(() => setResult(null), [run])
+  // Another run, picked or just sent, starts closed: its lines never take the place of the ones
+  // being read.
+  useEffect(() => {
+    setResult(null)
+    setReading(false)
+  }, [run])
 
   if (plan.error) return <p className='text-[12px] text-destructive'>{errorText(plan.error)}</p>
   if (!plan.data) return null
@@ -167,6 +183,17 @@ function WritePanel({ run, label }: { run: string; label: string }) {
     <div className='grid gap-2 border-t border-border/80 pt-3.5'>
       <span className='text-[13px] font-semibold'>Write {label} to Koharu</span>
       <Summary plan={plan.data} />
+      <Button variant='outline' className='text-[13px]' onClick={() => setReading(true)}>
+        <BookOpenText className='size-3.5' />
+        Read its lines
+      </Button>
+      <RunLinesDialog
+        plan={plan.data}
+        kind={kind}
+        label={label}
+        open={reading}
+        onOpenChange={setReading}
+      />
       {stale.length > 0 && (
         <div className='grid gap-1.5'>
           <span className='text-[12px] leading-[17px] text-amber-800 dark:text-amber-300'>

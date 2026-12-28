@@ -61,12 +61,6 @@ pub(crate) async fn export(
     if pages.is_empty() {
         return Err(anyhow::anyhow!("there are no pages to export").into());
     }
-    // Fork: a series chapter goes to its fixed place in the series folder, with no dialog, as the
-    // series home exports it.
-    if super::export::is_series_chapter(&snapshot) {
-        super::export::export_open(&desktop, &snapshot, format).await?;
-        return Ok(());
-    }
     let dialog = rfd::AsyncFileDialog::new().set_parent(&window);
     let destination = match format {
         ExportFormat::Png | ExportFormat::Psd => dialog.pick_folder().await,
@@ -238,6 +232,38 @@ pub(crate) async fn get_thumbnail(
     })
     .await?;
     Ok(ThumbnailBytes(bytes))
+}
+
+#[derive(Type)]
+#[specta(transparent)]
+pub(crate) struct OriginalBytes(#[specta(type = Vec<u8>)] Vec<u8>);
+
+impl IpcResponse for OriginalBytes {
+    fn body(self) -> tauri::Result<tauri::ipc::InvokeResponseBody> {
+        Ok(self.0.into())
+    }
+}
+
+/// The page as it was imported, for Read mode: the file's own bytes, which the window can show
+/// whatever their format, since it's one of the few that import takes.
+#[tauri::command]
+#[specta::specta]
+pub(crate) async fn get_original_page(
+    page: EntityId,
+    project: State<'_, CurrentProject>,
+) -> std::result::Result<OriginalBytes, Error> {
+    let snapshot = project
+        .project
+        .lock()
+        .await
+        .as_ref()
+        .context("no project is open")?
+        .snapshot();
+    let blob = snapshot
+        .asset(page, &AssetRole::new("source")?)?
+        .with_context(|| format!("page {page} has no source image"))?
+        .blob;
+    Ok(OriginalBytes(snapshot.read_blob(blob).await?.to_vec()))
 }
 
 /// The page as Koharu letters it, at full size.

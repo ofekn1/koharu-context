@@ -33,6 +33,11 @@ pub enum Error {
 }
 
 impl Error {
+    /// Fork: whether the project is open somewhere else, which can be over in a moment.
+    pub fn is_locked(&self) -> bool {
+        matches!(self, Self::Storage(koharu_storage::Error::Locked))
+    }
+
     pub(crate) fn invalid(message: impl Into<String>) -> Self {
         Self::Invalid(message.into())
     }

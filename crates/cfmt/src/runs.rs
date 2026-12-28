@@ -158,9 +158,15 @@ fn first() -> u32 {
 /// Writes a call's [`CallLog`] where its run keeps it.
 type SaveCall<'a> = Box<dyn FnMut(&CallLog) -> Result<()> + Send + 'a>;
 
+/// The most characters of a provider's error the user is shown.
+const LONGEST_ERROR: usize = 600;
+
 pub struct RunLog<'a> {
     save: SaveCall<'a>,
     pub records: Vec<CallRecord>,
+    /// Why the last call got no reply, for the user; None when it got one. A long message is cut
+    /// here and whole in the call's log.
+    pub error: Option<String>,
 }
 
 impl<'a> RunLog<'a> {
@@ -168,6 +174,7 @@ impl<'a> RunLog<'a> {
         Self {
             save: Box::new(save),
             records: Vec::new(),
+            error: None,
         }
     }
 
@@ -175,6 +182,12 @@ impl<'a> RunLog<'a> {
         let id = format!("{:04}-{}", self.records.len() + 1, log.stage);
         log.id = Some(id.clone());
         (self.save)(&log)?;
+        self.error = log
+            .error
+            .map(|error| match error.char_indices().nth(LONGEST_ERROR) {
+                Some((end, _)) => format!("{}…", &error[..end]),
+                None => error,
+            });
         self.records.push(CallRecord {
             stage: log.stage,
             model: Some(log.model),

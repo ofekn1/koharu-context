@@ -33,16 +33,11 @@ pub(super) fn definitions() -> Vec<Definition> {
         name: "set_tags",
         group: Group::Tags,
         kind: Kind::Change,
-        description:
-            "Set the tags of several lines of the open chapter at once, as one undo step: \
-                      each line's type, translate (false for text already in English), speaker, \
-                      spoken_to, talked_about and reviewed. A field you leave out stays as it is; \
-                      spoken_to and talked_about replace the line's whole list, and a null speaker \
-                      clears it. Characters are IDs from read_glossary, and a speaker can also be \
-                      unknown or multiple. Mark a line reviewed only once you've checked its \
-                      Japanese and its tags against the page. Answers with each line as \
-                      read_chapter shows it."
-                .to_owned(),
+        description: "Set several lines' tags as one undo step: type, translate (false for text \
+                 already in English), speaker, spoken_to, talked_about and reviewed. A field left \
+                 out stays as it is; the lists replace the line's whole list. Mark a line \
+                 reviewed only once you've checked its Japanese and tags against the page."
+            .to_owned(),
         schema: serde_json::to_value(schema_for!(SetTags)).expect("schema serializes"),
     }]
 }

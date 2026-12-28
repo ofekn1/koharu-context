@@ -207,15 +207,6 @@ pub(crate) async fn get_series(
     id: String,
     project: State<'_, CurrentProject>,
 ) -> std::result::Result<SeriesOverview, Error> {
-    // The chapter open in the editor holds its project's lock, so it's read from the editor's
-    // snapshot instead, as the Chapter tab's Glossary shows it.
-    let open = {
-        let project = project.project.lock().await;
-        project.as_ref().and_then(|project| {
-            let (series, chapter) = chapter::chapter_of(project.session.project_id())?;
-            (series == id).then(|| (chapter, project.snapshot()))
-        })
-    };
     let library = library()?;
     let series = library.restore_chapters(&id)?;
     let exported = cfmt::export::read(&library, &id).unwrap_or_else(|error| {
@@ -225,13 +216,9 @@ pub(crate) async fn get_series(
     let mut chapters = Vec::new();
     let mut appearances: BTreeMap<String, BTreeMap<String, u32>> = BTreeMap::new();
     for chapter in &series.chapters {
-        let snapshot = open
-            .as_ref()
-            .filter(|(open, _)| *open == chapter.id)
-            .map(|(_, snapshot)| snapshot);
         let current =
             |revision| cfmt::export::is_current(&library, &id, &exported, &chapter.id, revision);
-        let (state, lines) = chapter_state(&library, &series, chapter, snapshot, &current).await;
+        let (state, lines) = chapter_state(&library, &series, chapter, &project, &current).await;
         let lines = lines
             .iter()
             .map(|line| series::Line {
@@ -265,13 +252,13 @@ struct ChapterLine {
     tagged: Vec<String>,
 }
 
-/// How far a chapter has come, read from its project, or from `open`, the editor's snapshot when
-/// it's the open chapter, and its lines. `exported` says whether its last export is of a revision.
+/// How far a chapter has come, read from its saved project, or from the editor when it's the open
+/// chapter, and its lines. `exported` says whether its last export is of a revision.
 async fn chapter_state(
     library: &Library,
     series: &Series,
     chapter: &Chapter,
-    open: Option<&koharu_scene::Snapshot>,
+    project: &CurrentProject,
     exported: &(dyn Fn(u64) -> bool + Sync),
 ) -> (ChapterState, Vec<ChapterLine>) {
     let mut state = ChapterState {
@@ -302,10 +289,9 @@ async fn chapter_state(
         .into_iter()
         .filter_map(|file| modified(&path.join(file)))
         .max();
-    let read = match open {
-        Some(snapshot) => read_snapshot(snapshot, &mut state, exported),
-        None => read_chapter(&path, &mut state, exported).await,
-    };
+    let read = chapter::saved_or_open(project, &series.series, &chapter.id, &path)
+        .await
+        .and_then(|(snapshot, _saved)| read_snapshot(&snapshot, &mut state, exported));
     match read {
         Ok(lines) => (state, lines),
         Err(error) => {
@@ -314,18 +300,6 @@ async fn chapter_state(
             (state, Vec::new())
         }
     }
-}
-
-async fn read_chapter(
-    path: &Path,
-    state: &mut ChapterState,
-    exported: &(dyn Fn(u64) -> bool + Sync),
-) -> Result<Vec<ChapterLine>> {
-    // Opening takes the project's lock until the session drops, at the end of this function.
-    let session = koharu_scene::Session::open(path)
-        .await
-        .with_context(|| format!("failed to open {}", path.display()))?;
-    read_snapshot(&session.snapshot(), state, exported)
 }
 
 fn read_snapshot(
@@ -512,6 +486,13 @@ pub(crate) async fn set_series_text_sent(id: String, on: bool) -> std::result::R
         Ok(())
     })?;
     Ok(())
+}
+
+/// `series.json` alone, for a save that builds on it: `get_series` reads every chapter too.
+#[tauri::command]
+#[specta::specta]
+pub(crate) async fn read_series(id: String) -> std::result::Result<Series, Error> {
+    Ok(library()?.load(&id)?)
 }
 
 #[tauri::command]

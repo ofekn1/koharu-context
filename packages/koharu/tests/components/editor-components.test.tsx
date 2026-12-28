@@ -14,6 +14,7 @@ import { describe, expect, it, vi } from 'vitest'
 
 import { TitleBar } from '@/components/app/TitleBar'
 import { WindowControls } from '@/components/app/WindowChrome'
+import { chapterTagsKey } from '@/components/chapter/api'
 import { ActivityCenter } from '@/components/editor/ActivityCenter'
 import { CanvasCommandBar } from '@/components/editor/CanvasCommandBar'
 import { Inspector } from '@/components/editor/Inspector'
@@ -213,6 +214,12 @@ function installProject() {
     },
   ])
   queryClient.setQueryData(pageKey, page)
+  // A project outside any series.
+  queryClient.setQueryData([...chapterTagsKey, 'Book', 1], {
+    series: null,
+    series_error: null,
+    pages: [],
+  })
   useKoharuStore.setState({
     preferences,
     translationModels: [

@@ -18,6 +18,8 @@ export const pagesKey = ['pages'] as const
 export const pageKey = ['page'] as const
 export const preparedPageKey = (page: string) => ['prepared-page', page] as const
 export const fontsKey = ['fonts'] as const
+/** Every export's, a project's or a series chapter's, so only one runs at a time. */
+export const exportKey = ['export-project'] as const
 
 const projectQuery = queryOptions({
   queryKey: projectKey,

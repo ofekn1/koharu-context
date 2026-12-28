@@ -12,14 +12,18 @@ import {
 } from 'react'
 import { useTranslation } from 'react-i18next'
 
-import { FIELDS, goToPage } from '@/components/chapter/api'
+import { FIELDS, goToPage, useChapterTags } from '@/components/chapter/api'
 import { ActivityCenter } from '@/components/editor/ActivityCenter'
+import { ReaderNotes } from '@/components/editor/ReaderNotes'
+import { ReaderOriginal } from '@/components/editor/ReaderOriginal'
 import {
+  blockAt,
   facingSide,
   halfTurns,
   keyTurn,
   singles,
   spreadLabel,
+  spreadPlaces,
   spreadSize,
   spreads,
   turned,
@@ -27,11 +31,11 @@ import {
 } from '@/components/editor/spreads'
 import { useCanvas } from '@/components/editor/useCanvas'
 import { remember, remembered } from '@/components/series/api'
-import { containCamera } from '@/lib/geometry'
-import { preparedPageKey, queryClient, usePages, useProject } from '@/lib/queries'
-import { receiveCanvasError, useKoharuStore } from '@/lib/store'
+import { containCamera, cssFrame } from '@/lib/geometry'
+import { preparedPageKey, queryClient, usePage, usePages, useProject } from '@/lib/queries'
+import { receiveCanvasError, shortcutKey, useKoharuStore } from '@/lib/store'
 import { prefetchCanvasPages, workspaceColor, type CanvasSide } from '@koharu/bridge/canvas'
-import type { PageSize } from '@koharu/bridge/protocol'
+import type { EntityId, Layer, PageSize, Point } from '@koharu/bridge/protocol'
 import { Button } from '@koharu/ui/components/button'
 import { cn } from '@koharu/ui/lib/utils'
 
@@ -50,11 +54,23 @@ interface Facing {
   page: string
   side: CanvasSide
   size: PageSize
+  layers: Layer[]
+}
+
+type Rect = [left: number, top: number, right: number, bottom: number]
+
+/** The upright box around a shape's points, or null when it has no width or height. */
+function bounds(points: Point[]): Rect | null {
+  const xs = points.map((point) => point.x)
+  const ys = points.map((point) => point.y)
+  const box: Rect = [Math.min(...xs), Math.min(...ys), Math.max(...xs), Math.max(...ys)]
+  return box[0] < box[2] && box[1] < box[3] ? box : null
 }
 
 /** The reader: the open chapter's pages fit to the window, two at a time as a book's spread while
  * the window is wider than tall, with no editing. Keys, clicks on either half, and the wheel turn
- * pages, right to left unless the viewer chooses otherwise.
+ * pages, right to left unless the viewer chooses otherwise. A right-click on a block's text leaves
+ * a note on it, and holding a key shows the pages as they were imported.
  *
  * From upstream koharu-rs/koharu@1cc47386 (packages/koharu/components/editor/Reader.tsx). Upstream
  * tells its native canvas which page faces the shown one; the fork's canvas is the browser's
@@ -235,7 +251,13 @@ export function Reader() {
           fit(pageWidth, pageHeight)
           return
         }
-        setFacing({ with: firstId, page: besideId, side, size: page.page.size })
+        setFacing({
+          with: firstId,
+          page: besideId,
+          side,
+          size: page.page.size,
+          layers: page.page.layers,
+        })
         prefetchUpcoming()
       })
       .catch((error: unknown) => {
@@ -255,12 +277,81 @@ export function Reader() {
     fit(width, height)
   }, [fit, height, viewport, width])
 
+  // Where the pages the canvas shows lie in the window, once it shows this spread's.
+  const camera = containCamera(viewport[0] * viewport[2], viewport[1] * viewport[2], width, height)
+  const [place, facingPlace] = spreadPlaces(
+    { width: pageWidth, height: pageHeight },
+    facingShown?.size ?? null,
+    facingShown?.side ?? side,
+  )
+  const placed =
+    first && canvasPage === first.id
+      ? [
+          { page: first, at: place, size: { width: pageWidth, height: pageHeight } },
+          ...(facingShown && beside
+            ? [{ page: beside, at: facingPlace, size: facingShown.size }]
+            : []),
+        ]
+      : []
+  const frameOf = ([x, y]: [number, number], size: PageSize) =>
+    cssFrame({ x, y, ...size, angle_degrees: 0 }, camera)
+
+  // A block moved in the editor has a place of its own; any other is where its Japanese was.
+  const activePage = usePage().data
+  const moved = new Map<EntityId, Rect>()
+  for (const layer of [
+    ...(activePage?.id === first?.id ? (activePage?.layers ?? []) : []),
+    ...(facingShown?.layers ?? []),
+  ]) {
+    const box = layer.type === 'text' && layer.geometry && bounds(layer.geometry.points)
+    if (box) moved.set(layer.id, box)
+  }
+  const tags = useChapterTags().data
+  const blocks = placed.flatMap(({ page, at: [x, y] }) =>
+    (tags?.pages.find((tagged) => tagged.page === page.id)?.blocks ?? []).flatMap((block) => {
+      const area = moved.get(block.layer) ?? block.area
+      if (!area) return []
+      const [left, top, right, bottom] = area
+      const size = { width: right - left, height: bottom - top }
+      return [{ block, frame: frameOf([x + left, y + top], size) }]
+    }),
+  )
+  const [noting, setNoting] = useState<EntityId | null>(null)
+  // A note's block is gone from the window once the page turns, and its box with it.
+  useEffect(() => setNoting(null), [active])
+  const noteOpen = blocks.some(({ block }) => block.layer === noting)
+  const note = (layer: EntityId | null) => {
+    setNoting(layer)
+    if (!layer) root.current?.focus()
+  }
+
   // The keys are the reader's from the start, not the Read button's, which Space would press.
   useEffect(() => root.current?.focus(), [])
+
+  // The key that holds up the original page, until that same key comes up, whatever it types by
+  // then, or the window loses the keyboard.
+  const originalKey = useKoharuStore((state) => state.shortcuts.original)
+  const [held, setHeld] = useState<string | null>(null)
+  const original = held !== null
+  useEffect(() => {
+    if (held === null) return
+    const up = (event: KeyboardEvent) => {
+      if (event.code === held) setHeld(null)
+    }
+    const release = () => setHeld(null)
+    window.addEventListener('keyup', up)
+    window.addEventListener('blur', release)
+    return () => {
+      window.removeEventListener('keyup', up)
+      window.removeEventListener('blur', release)
+    }
+  }, [held])
 
   useEffect(() => {
     const down = (event: KeyboardEvent) => {
       if (event.altKey || event.ctrlKey || event.metaKey || event.defaultPrevented) return
+      // An open note keeps the keys even when a click beside it took the focus.
+      if (noteOpen) return
       // A field, a control that takes these keys itself, or a dialog over the reader.
       const target = event.target
       if (
@@ -268,6 +359,11 @@ export function Reader() {
         target.closest(`${FIELDS}, [role="dialog"], [role="alertdialog"]`)
       )
         return
+      if (originalKey && shortcutKey(event) === originalKey) {
+        event.preventDefault()
+        setHeld(event.code)
+        return
+      }
       // Space on the indicator's buttons presses them, not turns the page.
       if (event.key === ' ' && event.target instanceof HTMLButtonElement) return
       const action = keyTurn(event.key, direction)
@@ -279,7 +375,7 @@ export function Reader() {
     }
     window.addEventListener('keydown', down)
     return () => window.removeEventListener('keydown', down)
-  }, [direction])
+  }, [direction, noteOpen, originalKey])
 
   const wheeling = useRef(0)
   const wheel = (event: WheelEvent) => {
@@ -317,13 +413,29 @@ export function Reader() {
       onPointerLeave={() => setIndicating(false)}
     >
       <ActivityCenter />
-      <div ref={surface} className='absolute inset-0' onWheel={wheel}>
+      <div
+        ref={surface}
+        className='absolute inset-0'
+        onWheel={wheel}
+        onContextMenu={(event) => {
+          event.preventDefault()
+          // A note's box shows over the lettered page only, so it would wait for the key to come up.
+          if (original) return
+          const bounds = event.currentTarget.getBoundingClientRect()
+          const at = blockAt(blocks, event.clientX - bounds.left, event.clientY - bounds.top)
+          if (at) setNoting(at.block.layer)
+        }}
+      >
         <canvas
           ref={setElement}
           data-testid='reader-canvas'
           aria-hidden
           className='pointer-events-none absolute inset-0 block size-full'
         />
+        {original &&
+          placed.map(({ page, at, size }) => (
+            <ReaderOriginal key={page.id} page={page} frame={frameOf(at, size)} />
+          ))}
         {/* The halves turn pages. The pointer is the interface's, never the canvas's, so reading
             never edits; they take no focus, which would make Space press them as well. */}
         <button
@@ -364,6 +476,15 @@ export function Reader() {
           </div>
         )}
       </div>
+      {original ? (
+        <div className='pointer-events-none absolute inset-x-0 top-3 flex justify-center'>
+          <span className='rounded-full bg-foreground px-3 py-1 text-xs text-background shadow-sm'>
+            {t('reader.original')}
+          </span>
+        </div>
+      ) : (
+        <ReaderNotes blocks={blocks} noting={noting} onNote={note} />
+      )}
       <div
         className={cn(
           'pointer-events-none absolute inset-x-0 bottom-3 flex justify-center transition-opacity duration-150',

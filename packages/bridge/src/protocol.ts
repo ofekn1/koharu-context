@@ -67,6 +67,11 @@ export const commands = {
 	stopJob: (job: JobId) => __TAURI_INVOKE<null>("stop_job", { job }),
 	export: (format: ExportFormat) => __TAURI_INVOKE<null>("export", { format }),
 	getThumbnail: (page: EntityId) => __TAURI_INVOKE<ThumbnailBytes>("get_thumbnail", { page }),
+	/**
+	 *  The page as it was imported, for Read mode: the file's own bytes, which the window can show
+	 *  whatever their format, since it's one of the few that import takes.
+	 */
+	getOriginalPage: (page: EntityId) => __TAURI_INVOKE<OriginalBytes>("get_original_page", { page }),
 	getFonts: () => __TAURI_INVOKE<FontFamily[]>("get_fonts"),
 	getFontPreview: (familyName: string) => __TAURI_INVOKE<FontPreviewBytes>("get_font_preview", { familyName }),
 	savePreferences: (pipeline: PipelineConfig, providers: ProviderPreferences, typesetting: TypesettingConfig) => __TAURI_INVOKE<Preferences>("save_preferences", { pipeline: ({...pipeline,translation:({...pipeline.translation,generation:({...pipeline.translation.generation,temperature:pipeline.translation.generation.temperature==null?pipeline.translation.generation.temperature:pipeline.translation.generation.temperature,top_p:pipeline.translation.generation.top_p==null?pipeline.translation.generation.top_p:pipeline.translation.generation.top_p,min_p:pipeline.translation.generation.min_p==null?pipeline.translation.generation.min_p:pipeline.translation.generation.min_p,repeat_penalty:pipeline.translation.generation.repeat_penalty==null?pipeline.translation.generation.repeat_penalty:pipeline.translation.generation.repeat_penalty,frequency_penalty:pipeline.translation.generation.frequency_penalty==null?pipeline.translation.generation.frequency_penalty:pipeline.translation.generation.frequency_penalty,presence_penalty:pipeline.translation.generation.presence_penalty==null?pipeline.translation.generation.presence_penalty:pipeline.translation.generation.presence_penalty})}),processor:({...pipeline.processor,"koharu-layout-rfdetr-seg-2xl":pipeline.processor["koharu-layout-rfdetr-seg-2xl"]==null?pipeline.processor["koharu-layout-rfdetr-seg-2xl"]:({...pipeline.processor["koharu-layout-rfdetr-seg-2xl"],text_threshold:pipeline.processor["koharu-layout-rfdetr-seg-2xl"].text_threshold==null?pipeline.processor["koharu-layout-rfdetr-seg-2xl"].text_threshold:pipeline.processor["koharu-layout-rfdetr-seg-2xl"].text_threshold,bubble_threshold:pipeline.processor["koharu-layout-rfdetr-seg-2xl"].bubble_threshold==null?pipeline.processor["koharu-layout-rfdetr-seg-2xl"].bubble_threshold:pipeline.processor["koharu-layout-rfdetr-seg-2xl"].bubble_threshold,panel_threshold:pipeline.processor["koharu-layout-rfdetr-seg-2xl"].panel_threshold==null?pipeline.processor["koharu-layout-rfdetr-seg-2xl"].panel_threshold:pipeline.processor["koharu-layout-rfdetr-seg-2xl"].panel_threshold,sound_effect_threshold:pipeline.processor["koharu-layout-rfdetr-seg-2xl"].sound_effect_threshold==null?pipeline.processor["koharu-layout-rfdetr-seg-2xl"].sound_effect_threshold:pipeline.processor["koharu-layout-rfdetr-seg-2xl"].sound_effect_threshold})})}), providers, typesetting }).then((v) => (({...v,pipeline:({...v.pipeline,translation:({...v.pipeline.translation,generation:({...v.pipeline.translation.generation,temperature:v.pipeline.translation.generation.temperature==null?v.pipeline.translation.generation.temperature:v.pipeline.translation.generation.temperature,top_p:v.pipeline.translation.generation.top_p==null?v.pipeline.translation.generation.top_p:v.pipeline.translation.generation.top_p,min_p:v.pipeline.translation.generation.min_p==null?v.pipeline.translation.generation.min_p:v.pipeline.translation.generation.min_p,repeat_penalty:v.pipeline.translation.generation.repeat_penalty==null?v.pipeline.translation.generation.repeat_penalty:v.pipeline.translation.generation.repeat_penalty,frequency_penalty:v.pipeline.translation.generation.frequency_penalty==null?v.pipeline.translation.generation.frequency_penalty:v.pipeline.translation.generation.frequency_penalty,presence_penalty:v.pipeline.translation.generation.presence_penalty==null?v.pipeline.translation.generation.presence_penalty:v.pipeline.translation.generation.presence_penalty})}),processor:({...v.pipeline.processor,"koharu-layout-rfdetr-seg-2xl":v.pipeline.processor["koharu-layout-rfdetr-seg-2xl"]==null?v.pipeline.processor["koharu-layout-rfdetr-seg-2xl"]:({...v.pipeline.processor["koharu-layout-rfdetr-seg-2xl"],text_threshold:v.pipeline.processor["koharu-layout-rfdetr-seg-2xl"].text_threshold==null?v.pipeline.processor["koharu-layout-rfdetr-seg-2xl"].text_threshold:v.pipeline.processor["koharu-layout-rfdetr-seg-2xl"].text_threshold,bubble_threshold:v.pipeline.processor["koharu-layout-rfdetr-seg-2xl"].bubble_threshold==null?v.pipeline.processor["koharu-layout-rfdetr-seg-2xl"].bubble_threshold:v.pipeline.processor["koharu-layout-rfdetr-seg-2xl"].bubble_threshold,panel_threshold:v.pipeline.processor["koharu-layout-rfdetr-seg-2xl"].panel_threshold==null?v.pipeline.processor["koharu-layout-rfdetr-seg-2xl"].panel_threshold:v.pipeline.processor["koharu-layout-rfdetr-seg-2xl"].panel_threshold,sound_effect_threshold:v.pipeline.processor["koharu-layout-rfdetr-seg-2xl"].sound_effect_threshold==null?v.pipeline.processor["koharu-layout-rfdetr-seg-2xl"].sound_effect_threshold:v.pipeline.processor["koharu-layout-rfdetr-seg-2xl"].sound_effect_threshold})})})}) as typeof v)),
@@ -122,6 +127,8 @@ export const commands = {
 	 *  applied in it.
 	 */
 	setSeriesFonts: (id: string, fonts: TagFonts) => __TAURI_INVOKE<null>("set_series_fonts", { id, fonts }),
+	/**  `series.json` alone, for a save that builds on it: `get_series` reads every chapter too. */
+	readSeries: (id: string) => __TAURI_INVOKE<Series>("read_series", { id }),
 	saveSeriesCast: (id: string, characters: Character[], terms: Term[]) => __TAURI_INVOKE<null>("save_series_cast", { id, characters, terms }),
 	/**  The SFX glossary shared by every series. */
 	getSfxGlossary: () => __TAURI_INVOKE<Sfx[]>("get_sfx_glossary"),
@@ -210,6 +217,11 @@ export const commands = {
 	 *  how many it marked and left in the history. Nothing happens when no line is left to mark.
 	 */
 	reviewChapter: () => __TAURI_INVOKE<null>("review_chapter"),
+	/**
+	 *  Leaves the user's note from Read mode on a block, in place of the one it has, as one undo step.
+	 *  Nothing happens when the block has that note already.
+	 */
+	leaveBlockNote: (layer: EntityId, note: string) => __TAURI_INVOKE<null>("leave_block_note", { layer, note }),
 	/**
 	 *  Clears one flag from a block, as the user's, as one undo step. Nothing happens when the block has
 	 *  that flag no longer.
@@ -402,6 +414,11 @@ export const commands = {
 	 */
 	getLocalModel: (model: SendModel) => __TAURI_INVOKE<LocalModel>("get_local_model", { model }).then((v) => (({...v,context_length:v.context_length==null?v.context_length:v.context_length}) as typeof v)),
 	/**
+	 *  Which server answers for a source on this PC, for the window to name it and to know whether it
+	 *  can load and unload there. Free: it asks this PC.
+	 */
+	getLocalServer: (source: Source) => __TAURI_INVOKE<LocalKind>("get_local_server", { source }),
+	/**
 	 *  Whether the picker offers Off for `model`: its source says it can stop reasoning.
 	 *  Free: it asks the server on this PC, or reads OpenRouter's public list, which the hosted APIs'
 	 *  models are listed in too.
@@ -440,9 +457,9 @@ export const commands = {
 	/**  A new token, which disconnects every harness: each needs the command copied again. */
 	newMcpToken: () => __TAURI_INVOKE<McpStatus>("new_mcp_token"),
 	/**  The open chapter's newest `limit` history entries, each with its first block changes. */
-	chapterHistory: (limit: number) => __TAURI_INVOKE<History>("chapter_history", { limit }).then((v) => (({...v,entries:v.entries.map(i=>({...({...i,undoes:i.undoes.map(i=>i),redoes:i.redoes.map(i=>i),restores_to:i.restores_to==null?i.restores_to:i.restores_to}),...({...i,pages:i.pages.map(i=>({...i,blocks:i.blocks.map(i=>i),counts:Object.fromEntries(Object.entries(i.counts).map(([k,v])=>[k,v]))}))})}))}) as typeof v)),
+	chapterHistory: (limit: number) => __TAURI_INVOKE<History>("chapter_history", { limit }).then((v) => (({...v,entries:v.entries.map(i=>({...({...i,undoes:i.undoes.map(i=>i),redoes:i.redoes.map(i=>i),restores_to:i.restores_to==null?i.restores_to:i.restores_to}),...({...i,pages:i.pages.map(i=>({...i,blocks:i.blocks.map(i=>i),counts:Object.fromEntries(Object.entries(i.counts).map(([k,v])=>[k,v])),order:i.order.map(i=>i)}))})}))}) as typeof v)),
 	/**  The entry that ends at `revision`, with every block change it made. */
-	historyEntry: (revision: Revision) => __TAURI_INVOKE<Entry>("history_entry", { revision }).then((v) => (({...({...v,undoes:v.undoes.map(i=>i),redoes:v.redoes.map(i=>i),restores_to:v.restores_to==null?v.restores_to:v.restores_to}),...({...v,pages:v.pages.map(i=>({...i,blocks:i.blocks.map(i=>i),counts:Object.fromEntries(Object.entries(i.counts).map(([k,v])=>[k,v]))}))})}) as typeof v)),
+	historyEntry: (revision: Revision) => __TAURI_INVOKE<Entry>("history_entry", { revision }).then((v) => (({...({...v,undoes:v.undoes.map(i=>i),redoes:v.redoes.map(i=>i),restores_to:v.restores_to==null?v.restores_to:v.restores_to}),...({...v,pages:v.pages.map(i=>({...i,blocks:i.blocks.map(i=>i),counts:Object.fromEntries(Object.entries(i.counts).map(([k,v])=>[k,v])),order:i.order.map(i=>i)}))})}) as typeof v)),
 	/**  Takes back the entry that ends at `revision`, all its commits as one undo step. */
 	revert: (revision: Revision) => __TAURI_INVOKE<Reverted>("revert", { revision }),
 	/**  Brings the chapter back to `revision`, as one undo step. */
@@ -999,7 +1016,9 @@ export type Check =
 /**  A check after Write: the line still holds stage 1's draft. */
 "draft" | 
 /**  The overflow check: the English overflows its box, or is set below a readable size. */
-"overflow";
+"overflow" | 
+/**  The user's own note from Read mode, one a line. */
+"reader";
 
 export type ClaudeConfig = Record<string, never>;
 
@@ -1381,6 +1400,19 @@ export type LmStudioConfig = {
 
 export type LocalConfig = Record<string, never>;
 
+/**
+ *  The server behind one of upstream's providers on this PC. LM Studio's provider is LM Studio;
+ *  behind the OpenAI-compatible one, [`LocalServer::open_ai_compatible`] asks which answers.
+ */
+export type LocalKind = "lm_studio" | "ollama" | 
+/**  Unsloth Studio, with its own load and status API beside the OpenAI one. */
+"unsloth" | 
+/**
+ *  Any other OpenAI-compatible server: Send and Ask call it, but it doesn't say what it has
+ *  loaded, so Koharu can't load or unload its models.
+ */
+"open_ai_compatible";
+
 /**  A local model's state on its server. */
 export type LocalModel = {
 	loaded: boolean,
@@ -1400,6 +1432,7 @@ export type McpSettings = {
 	pipeline?: boolean,
 	checks?: boolean,
 	tags?: boolean,
+	layout?: boolean,
 };
 
 /**  Settings' MCP section: the settings, whether the server runs, and what to paste into a harness. */
@@ -1484,6 +1517,8 @@ export type OpenRouterConfig = Record<string, never>;
 
 export type Operation = { operation: "full" } | { operation: "through"; stage: Stage } | { operation: "only"; stage: Stage } | { operation: "stages"; stages: Stage[] };
 
+export type OriginalBytes = number[];
+
 export type Outcome = "finished" | 
 /**  Cut short; its finished pages are kept. */
 "stopped" | "failed";
@@ -1519,6 +1554,11 @@ export type PageChanges = {
 	 *  or block changes past an entry's listed ones, such as `english changes`.
 	 */
 	counts: { [key in string]: number },
+	/**
+	 *  The page's new reading order, when it changed: the numbers its blocks had before, in the
+	 *  order they're read now. Without the blocks added or removed.
+	 */
+	order: number[],
 };
 
 /**  What each page is written as, in a CBZ or a folder of pages. A PSD export ignores it. */
@@ -1699,6 +1739,8 @@ export type SendDone = {
 	stage1: string | null,
 	/**  Why the cap stopped the run part way. Its calls are still in its run log. */
 	stopped: string | null,
+	/**  Why the last call got no reply, when that left lines without English. */
+	error: string | null,
 	cost_usd: number | null,
 	calls: number,
 	translated: number,
@@ -2010,8 +2052,10 @@ export type TransformFrame = {
 export type TranslateHost = 
 /**  Inside Koharu, on its own runtime. */
 "koharu" | "lm_studio" | 
-/**  Upstream's OpenAI-compatible provider, which the fork takes to be Ollama, as Send does. */
-"ollama" | 
+/**  The rest are whatever answers at upstream's OpenAI-compatible provider, as for Send. */
+"ollama" | "unsloth" | 
+/**  A server that doesn't say what it has loaded: nothing Koharu can load or unload. */
+"open_ai_compatible" | 
 /**  A hosted provider: nothing to load. */
 "online";
 

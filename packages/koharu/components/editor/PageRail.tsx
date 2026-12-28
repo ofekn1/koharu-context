@@ -474,7 +474,7 @@ export function PageRail() {
           </ScrollArea>
         )}
 
-        <div className='mt-auto flex shrink-0 items-center gap-2 px-2 py-2'>
+        <div className='@container mt-auto flex shrink-0 items-center gap-2 px-2 py-2'>
           <Tooltip>
             <TooltipTrigger
               render={

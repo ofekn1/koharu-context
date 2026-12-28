@@ -46,6 +46,9 @@ import { RenameDialog } from './RenameDialog'
 import { TitleDialog } from './TitleDialog'
 import { UnsavedDot } from './UnsavedClose'
 
+// Lines of text stay short enough to read on a wide window.
+const readable = 'mx-auto w-full max-w-[976px]'
+
 /** The selected series: its cover and summary, its chapters, Characters & Terms, and the notes. */
 export function SeriesView({ id }: { id: string }) {
   const query = useSeries(id)
@@ -125,10 +128,10 @@ export function SeriesView({ id }: { id: string }) {
 
   return (
     <ScrollArea className='size-full'>
-      <div className='mx-auto w-full max-w-[1040px] px-8 py-8'>
+      <div className='w-full px-8 py-8'>
         {/* The text column stretches to the cover's height, so the buttons sit level with its
             bottom; the cover's button doesn't, or it centres the cover in a taller column. */}
-        <header className='flex gap-6'>
+        <header className={`flex gap-6 ${readable}`}>
           <button
             type='button'
             className='group relative shrink-0 self-start rounded-lg outline-none focus-visible:ring-2 focus-visible:ring-ring'
@@ -259,7 +262,7 @@ export function SeriesView({ id }: { id: string }) {
         <Tabs value={tab} onValueChange={(next) => showTab(next as SeriesTab)} className='mt-8'>
           <TabsList
             variant='line'
-            className='h-9 w-full justify-start rounded-none border-b border-border/70 pb-0'
+            className={`h-9 justify-start rounded-none border-b border-border/70 pb-0 ${readable}`}
           >
             <TabsTrigger value='chapters' className='flex-none px-3 text-[12px]'>
               Chapters <span className='text-muted-foreground tabular-nums'>{chapters.length}</span>
@@ -277,7 +280,7 @@ export function SeriesView({ id }: { id: string }) {
               Fonts
             </TabsTrigger>
           </TabsList>
-          <TabsContent value='chapters' className='pt-4'>
+          <TabsContent value='chapters' className={`pt-4 ${readable}`}>
             <ChapterList
               series={series.series}
               chapters={chapters}
@@ -288,13 +291,14 @@ export function SeriesView({ id }: { id: string }) {
             />
             {galleryOn && <SiteChapters series={series} title={title} site={site} />}
           </TabsContent>
+          {/* The tables take the window's whole width. */}
           <TabsContent value='cast' className='pt-4'>
             <CastEditor overview={overview} draft={`cast:${series.series}`} />
           </TabsContent>
-          <TabsContent value='notes' className='pt-4'>
+          <TabsContent value='notes' className={`pt-4 ${readable}`}>
             <NotesEditor series={series} />
           </TabsContent>
-          <TabsContent value='fonts' className='pt-4'>
+          <TabsContent value='fonts' className={`pt-4 ${readable}`}>
             <FontsEditor series={series} chapters={chapters} />
           </TabsContent>
         </Tabs>

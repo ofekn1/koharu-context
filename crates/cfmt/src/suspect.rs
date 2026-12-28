@@ -100,7 +100,8 @@ pub struct Suspect {
     pub kind: &'static str,
     pub japanese: String,
     pub reasons: Vec<Reason>,
-    /// Every second reading of the line, agreeing or not.
+    /// The second readings its reasons don't give: those that agree with the line, and those
+    /// settled.
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pub readings: Vec<Reading>,
     /// Flags already raised on it.
@@ -138,13 +139,20 @@ pub fn find(
                 kind: line.kind,
                 japanese: line.japanese.clone(),
                 reasons,
-                readings: read,
+                readings: read
+                    .into_iter()
+                    .filter(|reading| !disagrees(reading, line))
+                    .collect(),
                 flagged: line.flagged.clone(),
                 r#box: line.r#box,
             });
         }
     }
     suspects
+}
+
+fn disagrees(reading: &Reading, line: &ReadLine) -> bool {
+    !reading.settled && !agrees(&reading.text, &line.japanese)
 }
 
 fn reasons(line: &ReadLine, size: Option<f64>, readings: &[Reading]) -> Vec<Reason> {
@@ -194,7 +202,7 @@ fn reasons(line: &ReadLine, size: Option<f64>, readings: &[Reading]) -> Vec<Reas
         }
     }
     for reading in readings {
-        if !reading.settled && !agrees(&reading.text, &line.japanese) {
+        if disagrees(reading, line) {
             reasons.push(Reason::EnginesDisagree {
                 engine: reading.engine.clone(),
                 reading: reading.text.clone(),

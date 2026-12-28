@@ -41,7 +41,7 @@ export function GlossaryDialog({ series, title }: { series: string; title: strin
       }}
     >
       {/* The editor's sticky footer takes the dialog's surface rather than the page's. */}
-      <DialogContent className='max-h-[88vh] overflow-y-auto pb-0 [--surface-canvas:var(--popover)] sm:max-w-[min(1120px,calc(100%-2rem))]'>
+      <DialogContent className='max-h-[88vh] grid-cols-1 overflow-y-auto pb-0 [--surface-canvas:var(--popover)] sm:max-w-[min(1120px,calc(100%-2rem))]'>
         <DialogHeader>
           <DialogTitle>Characters &amp; Terms · {title}</DialogTitle>
         </DialogHeader>

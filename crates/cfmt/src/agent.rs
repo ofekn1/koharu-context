@@ -16,6 +16,7 @@ use serde::Serialize;
 
 use crate::{
     flags::LineFlag,
+    font::TagFonts,
     send::{self, ChapterBlock},
     series::{self, Series},
     tags::{self, Flag},
@@ -63,18 +64,20 @@ pub struct ReadPage {
 }
 
 /// One block, in reading order. `number` is its place on the page from 1, as `view_page` draws it.
+/// The usual isn't written out, since most blocks have it: type dialogue, Japanese by OCR and
+/// English by Send.
 #[derive(Clone, Debug, Serialize)]
 pub struct ReadLine {
     pub number: usize,
     pub id: EntityId,
-    #[serde(rename = "type")]
+    #[serde(rename = "type", skip_serializing_if = "is_dialogue")]
     pub kind: &'static str,
     pub japanese: String,
-    #[serde(skip_serializing_if = "Option::is_none")]
+    #[serde(skip_serializing_if = "by_ocr")]
     pub japanese_by: Option<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub english: Option<String>,
-    #[serde(skip_serializing_if = "Option::is_none")]
+    #[serde(skip_serializing_if = "by_send")]
     pub english_by: Option<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub speaker: Option<String>,
@@ -95,6 +98,18 @@ pub struct ReadLine {
     /// The block's box in page pixels: x, y, width, height.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub r#box: Option<[i64; 4]>,
+}
+
+fn is_dialogue(kind: &&'static str) -> bool {
+    *kind == tags::BlockType::Dialogue.name()
+}
+
+fn by_ocr(writer: &Option<String>) -> bool {
+    writer.as_deref().is_none_or(|writer| writer == "ocr")
+}
+
+fn by_send(writer: &Option<String>) -> bool {
+    writer.as_deref().is_none_or(|writer| writer == "send")
 }
 
 /// The open chapter's blocks in reading order, the order the Chapter tab and Send read
@@ -154,7 +169,7 @@ pub fn read(snapshot: &Snapshot, pages: &[EntityId]) -> Result<Vec<ReadPage>> {
 }
 
 /// A series' Characters & Terms as the agent reads them. `english` is the one English Send uses.
-/// Editing stays the user's, in Characters & Terms: one change reaches every later Send.
+/// One change to it reaches every later Send.
 #[derive(Clone, Debug, Serialize)]
 pub struct Glossary {
     pub series: String,
@@ -173,6 +188,9 @@ pub struct Glossary {
     /// How the series' English is written, which Send follows.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub style: Option<String>,
+    /// The font per tag its chapters letter in.
+    #[serde(skip_serializing_if = "TagFonts::is_empty")]
+    pub fonts: TagFonts,
     pub characters: Vec<GlossaryCharacter>,
     pub terms: Vec<GlossaryTerm>,
 }
@@ -235,6 +253,7 @@ pub fn glossary(series: &Series, blocks: Option<&[ChapterBlock]>) -> Glossary {
         synopsis: given(&series.synopsis),
         notes: given(&series.notes),
         style: given(&series.style),
+        fonts: series.fonts.clone(),
         characters: series
             .characters
             .iter()

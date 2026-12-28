@@ -8,10 +8,14 @@ import { useTranslation } from 'react-i18next'
 
 import { AboutDialog } from '@/components/app/AboutDialog'
 import { useMacOS, WindowControls } from '@/components/app/WindowChrome'
+import { useChapterTags } from '@/components/chapter/api'
 import { FindReplaceDialog, ScriptImportDialog } from '@/components/chapter/TextTools'
+import { useLastChoice, useSeriesExport } from '@/components/series/export'
+import { ExportChoices } from '@/components/series/ExportMenu'
 import { call } from '@/lib/backend'
 import { selectableLayer } from '@/lib/geometry'
 import {
+  exportKey,
   pageKey,
   pagesKey,
   projectKey,
@@ -69,10 +73,17 @@ export function TitleBar() {
   const editorShown = !reading && !settingsOpen
   const { importPages, importing } = useImportPages()
   const { run: exportProject, busy: exporting } = useCommand(
-    ['export-project'],
+    exportKey,
     commands.export,
     'menu.export',
   )
+  // Fork: a series chapter exports as its row on the series home does, to its fixed place and with
+  // no dialog. Until the tags say which kind of project this is, neither export is offered.
+  const tags = useChapterTags().data
+  const chapter = tags?.series ?? null
+  const exportable = Boolean(tags && !tags.series_error) && pages.length > 0 && !exporting
+  const lastExport = useLastChoice(chapter?.id ?? null)
+  const { run: exportChapters } = useSeriesExport()
 
   const run = (scope: Scope, operation: Operation = { operation: 'full' }) =>
     void call(commands.process, scope, operation).catch(() => undefined)
@@ -131,9 +142,17 @@ export function TitleBar() {
                   </MenubarItem>
                 </MenubarSubContent>
               </MenubarSub>
+              {chapter && lastExport && (
+                <MenubarItem
+                  disabled={!exportable}
+                  onClick={() => exportChapters(chapter.id, [chapter.chapter], lastExport)}
+                >
+                  Export as {lastExport.label}
+                </MenubarItem>
+              )}
               <MenubarSub>
                 <MenubarSubTrigger
-                  disabled={!project || pages.length === 0 || exporting}
+                  disabled={!exportable}
                   aria-busy={exporting}
                   className='min-h-8 gap-1.5 px-2 py-1 text-xs'
                 >
@@ -141,15 +160,19 @@ export function TitleBar() {
                   {t('menu.export')}
                 </MenubarSubTrigger>
                 <MenubarSubContent className='min-w-40 p-1'>
-                  {(['png', 'psd', 'cbz'] as const).map((format) => (
-                    <MenubarItem
-                      key={format}
-                      disabled={exporting}
-                      onClick={() => exportProject(format)}
-                    >
-                      {format.toUpperCase()}…
-                    </MenubarItem>
-                  ))}
+                  {chapter ? (
+                    <ExportChoices series={chapter.id} chapters={[chapter.chapter]} />
+                  ) : (
+                    (['png', 'psd', 'cbz'] as const).map((format) => (
+                      <MenubarItem
+                        key={format}
+                        disabled={exporting}
+                        onClick={() => exportProject(format)}
+                      >
+                        {format.toUpperCase()}…
+                      </MenubarItem>
+                    ))
+                  )}
                 </MenubarSubContent>
               </MenubarSub>
               <MenubarItem disabled={!project || pages.length === 0} onClick={exportScript}>

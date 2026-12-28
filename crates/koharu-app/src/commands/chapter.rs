@@ -5,8 +5,9 @@
 
 use std::{
     collections::{BTreeMap, BTreeSet},
-    path::PathBuf,
+    path::{Path, PathBuf},
     sync::{Arc, OnceLock},
+    time::{Duration, Instant},
 };
 
 use anyhow::{Context as _, Result, anyhow, bail, ensure};
@@ -16,7 +17,7 @@ use cfmt::{
     font::{self, ApplyPreview, TagFonts},
     labels,
     llm::{
-        self, Budget, Estimate, Hosted, KeyInfo, LocalModel, LocalServer, ModelInfo, OpenRouter,
+        self, Budget, Estimate, Hosted, KeyInfo, LocalKind, LocalModel, LocalServer, ModelInfo, OpenRouter,
     },
     names::{self, Unlisted},
     overflow::{self, Misfit},
@@ -338,6 +339,34 @@ pub(crate) async fn review_chapter(
     Ok(())
 }
 
+/// Leaves the user's note from Read mode on a block, in place of the one it has, as one undo step.
+/// Nothing happens when the block has that note already.
+#[tauri::command]
+#[specta::specta]
+pub(crate) async fn leave_block_note(
+    layer: EntityId,
+    note: String,
+    desktop: State<'_, Desktop>,
+    project: State<'_, CurrentProject>,
+    canvas_channel: State<'_, CanvasChannel>,
+) -> std::result::Result<(), Error> {
+    let (commit, page) = {
+        let mut project = project.project.lock().await;
+        let project = project.as_mut().context("no project is open")?;
+        let Some(patch) = flags::leave_note(&project.snapshot(), layer, &note)? else {
+            return Ok(());
+        };
+        let commit = project
+            .session
+            .commit(patch, &Cause::user("Note from Read mode"), Step::Own)
+            .await?;
+        (commit, project.active_page())
+    };
+    desktop.synchronize(&commit.snapshot, page, &commit).await?;
+    canvas_channel.channel.publish(desktop.canvas_state());
+    Ok(())
+}
+
 /// Clears one flag from a block, as the user's, as one undo step. Nothing happens when the block has
 /// that flag no longer.
 #[tauri::command]
@@ -469,26 +498,61 @@ pub(crate) async fn apply_series_fonts(
     project: State<'_, CurrentProject>,
     canvas_channel: State<'_, CanvasChannel>,
 ) -> std::result::Result<(), Error> {
-    let (commit, page) = {
+    let cause = Cause::user("Apply the series' fonts");
+    letter_in_series_fonts(&desktop, &project, &canvas_channel, hand_set_too, &cause).await?;
+    Ok(())
+}
+
+/// What applying the series' fonts did.
+pub(super) struct FontsApplied {
+    /// The blocks that letter in another font now.
+    pub changes: u32,
+    /// The blocks set by hand, left on their own font.
+    pub kept: usize,
+}
+
+pub(super) async fn letter_in_series_fonts(
+    desktop: &Desktop,
+    project: &CurrentProject,
+    canvas_channel: &CanvasChannel,
+    hand_set_too: bool,
+    cause: &Cause,
+) -> Result<FontsApplied> {
+    let (commit, page, applied) = {
         let mut project = project.project.lock().await;
         let project = project.as_mut().context("no project is open")?;
         let fonts = open_series_fonts(project)?;
-        let Some(patch) = font::apply(&project.snapshot(), &fonts, hand_set_too)? else {
-            return Ok(());
+        let snapshot = project.snapshot();
+        let preview = font::preview(&snapshot, &fonts)?;
+        let mut applied = FontsApplied {
+            changes: preview.changes,
+            kept: preview.hand_set.len(),
         };
-        let cause = Cause::user("Apply the series' fonts");
-        let commit = project.session.commit(patch, &cause, Step::Own).await?;
+        if hand_set_too {
+            applied.changes += u32::try_from(
+                preview
+                    .hand_set
+                    .iter()
+                    .filter(|block| block.own.as_ref() != fonts.font_for(block.block_type))
+                    .count(),
+            )?;
+            applied.kept = 0;
+        }
+        let Some(patch) = font::apply(&snapshot, &fonts, hand_set_too)? else {
+            return Ok(applied);
+        };
+        let commit = project.session.commit(patch, cause, Step::Own).await?;
         // Every block may letter differently, so the overflow check lays out every page again.
         let layers = send::blocks(&commit.snapshot)?
             .iter()
             .map(|block| block.layer)
             .collect::<Vec<_>>();
-        let commit = after_edit(project, commit, &layers, &cause).await;
-        (commit, project.active_page())
+        let commit = after_edit(project, commit, &layers, cause).await;
+        (commit, project.active_page(), applied)
     };
     desktop.synchronize(&commit.snapshot, page, &commit).await?;
     canvas_channel.channel.publish(desktop.canvas_state());
-    Ok(())
+    Ok(applied)
 }
 
 /// A block's box cut from its page's original art at full size, with [`agent::BLOCK_MARGIN`]
@@ -610,6 +674,54 @@ pub(crate) struct ChapterRead {
     _saved: Option<koharu_scene::Session>,
 }
 
+/// How long to wait for a project that something else has open. A read holds one for a moment.
+const PROJECT_WAIT: Duration = Duration::from_secs(10);
+
+/// Opens a project, waiting while something else has it open. Opening takes the project's one
+/// lock, for a read too, and an agent can be reading a chapter as the user opens it.
+pub(crate) async fn open_saved(path: &Path) -> Result<koharu_scene::Session> {
+    let start = Instant::now();
+    loop {
+        match koharu_scene::Session::open(path).await {
+            Err(error) if error.is_locked() && start.elapsed() < PROJECT_WAIT => {
+                tokio::time::sleep(Duration::from_millis(50)).await;
+            }
+            opened => {
+                return opened.with_context(|| format!("failed to open {}", path.display()));
+            }
+        }
+    }
+}
+
+/// The chapter `chapter` of `series`, whose project is at `path`: from the window when it's open
+/// there, or from its saved project, which stays open (its lock taken) while the session is kept.
+/// The window is asked again while the project is taken, since the window may be opening it.
+pub(crate) async fn saved_or_open(
+    project: &CurrentProject,
+    series: &str,
+    chapter: &str,
+    path: &Path,
+) -> Result<(koharu_scene::Snapshot, Option<koharu_scene::Session>)> {
+    let start = Instant::now();
+    loop {
+        if let Some((snapshot, Some((open_series, open_chapter)))) = open_snapshot(project).await
+            && open_series == series
+            && open_chapter == chapter
+        {
+            return Ok((snapshot, None));
+        }
+        match koharu_scene::Session::open(path).await {
+            Ok(saved) => return Ok((saved.snapshot(), Some(saved))),
+            Err(error) if error.is_locked() && start.elapsed() < PROJECT_WAIT => {
+                tokio::time::sleep(Duration::from_millis(50)).await;
+            }
+            Err(error) => {
+                return Err(error).with_context(|| format!("failed to open {}", path.display()));
+            }
+        }
+    }
+}
+
 /// The open project's snapshot as the window holds it, with the series and chapter it is when
 /// it's a chapter of a series; `None` with no project open.
 pub(crate) async fn open_snapshot(
@@ -628,8 +740,7 @@ pub(crate) async fn chapter_read(
     series: Option<String>,
     chapter: Option<String>,
 ) -> Result<ChapterRead> {
-    let open = open_snapshot(project).await;
-    let open_chapter = open.as_ref().and_then(|(_, of)| of.clone());
+    let open_chapter = open_snapshot(project).await.and_then(|(_, of)| of);
     let series_id = series
         .or_else(|| open_chapter.as_ref().map(|(series, _)| series.clone()))
         .context("no chapter of a series is open: give a series")?;
@@ -642,15 +753,6 @@ pub(crate) async fn chapter_read(
             _ => bail!("give a chapter of {series_id}: it isn't the open chapter's series"),
         },
     };
-    if open_chapter.as_ref() == Some(&(series_id.clone(), chapter_id.clone())) {
-        let (snapshot, _) = open.context("the open chapter closed")?;
-        return Ok(ChapterRead {
-            series: loaded,
-            chapter: chapter_id,
-            snapshot,
-            _saved: None,
-        });
-    }
     let entry = loaded
         .chapters
         .iter()
@@ -658,14 +760,12 @@ pub(crate) async fn chapter_read(
         .with_context(|| format!("{series_id} has no chapter {chapter_id}"))?;
     let path = library.project_path(&loaded, entry)?;
     ensure!(path.is_dir(), "chapter {chapter_id} has no pages yet");
-    let saved = koharu_scene::Session::open(&path)
-        .await
-        .with_context(|| format!("failed to open {}", path.display()))?;
+    let (snapshot, saved) = saved_or_open(project, &series_id, &chapter_id, &path).await?;
     Ok(ChapterRead {
         series: loaded,
         chapter: chapter_id,
-        snapshot: saved.snapshot(),
-        _saved: Some(saved),
+        snapshot,
+        _saved: saved,
     })
 }
 
@@ -949,7 +1049,8 @@ pub(crate) async fn send_warnings(
         "revision": open.snapshot.revision(),
         "lines": blocks.len(),
         "send_lines": blocks.iter().filter(|block| block.goes_out()).count(),
-        "no_japanese": no_japanese(&blocks)
+        // As find_suspect_lines calls them: its no_japanese is a line of letters or digits.
+        "empty": no_japanese(&blocks)
             .into_iter()
             .filter_map(|line| place(line.layer))
             .collect::<Vec<_>>(),
@@ -1159,7 +1260,8 @@ fn openrouter_choice(model: String, name: String) -> SendChoice {
 /// Every model upstream's LM Studio and OpenAI-compatible providers list on this PC, and every one
 /// its LLM providers list on the user's keys: each lists none without its key. OpenRouter's are
 /// Send's own list, and the translation services (DeepL, Google Cloud Translation, Caiyun) take no
-/// prompt, so a Send can't run on them.
+/// prompt, so a Send can't run on them. A model Unsloth Studio lists twice while it's loaded is
+/// here once, by the name that loads it.
 async fn found_models() -> Result<(Vec<SendChoice>, Vec<SourceFailure>)> {
     let listed = Translator::models().await?;
     let mut choices = Vec::new();
@@ -1175,6 +1277,20 @@ async fn found_models() -> Result<(Vec<SendChoice>, Vec<SourceFailure>)> {
                 effort: None,
             },
             name: model.name,
+        });
+    }
+    let behind_compatible = choices
+        .iter()
+        .filter(|choice| choice.model.source == Source::Ollama)
+        .map(|choice| choice.model.model.clone())
+        .collect::<Vec<_>>();
+    // A server that can't say what repeats still has its models listed.
+    if !behind_compatible.is_empty()
+        && let Ok(server) = local_server(Source::Ollama).await
+        && let Ok(repeated) = server.repeated(&behind_compatible).await
+    {
+        choices.retain(|choice| {
+            choice.model.source != Source::Ollama || !repeated.contains(&choice.model.model)
         });
     }
     let failed = listed
@@ -1211,20 +1327,29 @@ pub(crate) fn send_source(provider: Provider) -> Option<Source> {
 }
 
 /// A local server as upstream's provider settings have it: its address and its optional key.
-pub(crate) fn local_server(source: Source) -> Result<LocalServer> {
+/// The `ollama` source is whatever answers at the OpenAI-compatible provider, which it asks.
+pub(crate) async fn local_server(source: Source) -> Result<LocalServer> {
     let providers = ProvidersConfig::load()?.read()?.clone();
-    let (name, base, secret) = match source {
-        Source::LmStudio => ("lmstudio", providers.lm_studio.base_url, "lm-studio"),
-        Source::Ollama => (
-            "ollama",
-            providers.openai_compatible.base_url,
-            "openai-compatible",
-        ),
+    let (base, secret) = match source {
+        Source::LmStudio => (providers.lm_studio.base_url, "lm-studio"),
+        Source::Ollama => (providers.openai_compatible.base_url, "openai-compatible"),
         _ => bail!("{source:?} isn't a server on this PC"),
     };
     let base = base.context("the provider has no base URL: set it in Settings, Providers")?;
     let key = koharu_secrets::get(secret)?.map(|key| key.expose_secret().to_owned());
-    LocalServer::new(name, base.as_str(), key)
+    if source == Source::LmStudio {
+        LocalServer::lm_studio(base.as_str(), key)
+    } else {
+        LocalServer::open_ai_compatible(base.as_str(), key).await
+    }
+}
+
+/// Which server answers for a source on this PC, for the window to name it and to know whether it
+/// can load and unload there. Free: it asks this PC.
+#[tauri::command]
+#[specta::specta]
+pub(crate) async fn get_local_server(source: Source) -> std::result::Result<LocalKind, Error> {
+    Ok(local_server(source).await?.kind())
 }
 
 /// What Send reads for itself: saved with Koharu's settings, beside the MCP server's, for every
@@ -1331,6 +1456,8 @@ pub struct SendDone {
     pub stage1: Option<String>,
     /// Why the cap stopped the run part way. Its calls are still in its run log.
     pub stopped: Option<String>,
+    /// Why the last call got no reply, when that left lines without English.
+    pub error: Option<String>,
     pub cost_usd: Option<f64>,
     #[specta(type = f64)]
     pub calls: usize,
@@ -1426,7 +1553,7 @@ pub(crate) async fn send_chapter(
                 (stage1, sent)
             }
             source => {
-                let mut client = local_server(source)?;
+                let mut client = local_server(source).await?;
                 let info = LocalServer::model_info(&model.id());
                 let stage1 = prepare()?;
                 let sent =
@@ -1444,6 +1571,7 @@ pub(crate) async fn send_chapter(
             run: sent.run,
             stage1,
             stopped: sent.stopped,
+            error: sent.error,
         })
     }
     .await;
@@ -1470,10 +1598,24 @@ pub enum TranslateHost {
     /// Inside Koharu, on its own runtime.
     Koharu,
     LmStudio,
-    /// Upstream's OpenAI-compatible provider, which the fork takes to be Ollama, as Send does.
+    /// The rest are whatever answers at upstream's OpenAI-compatible provider, as for Send.
     Ollama,
+    Unsloth,
+    /// A server that doesn't say what it has loaded: nothing Koharu can load or unload.
+    OpenAiCompatible,
     /// A hosted provider: nothing to load.
     Online,
+}
+
+impl From<LocalKind> for TranslateHost {
+    fn from(kind: LocalKind) -> Self {
+        match kind {
+            LocalKind::LmStudio => Self::LmStudio,
+            LocalKind::Ollama => Self::Ollama,
+            LocalKind::Unsloth => Self::Unsloth,
+            LocalKind::OpenAiCompatible => Self::OpenAiCompatible,
+        }
+    }
 }
 
 #[derive(Clone, Debug, Serialize, Type)]
@@ -1492,41 +1634,31 @@ type ServerModel = (LocalServer, String);
 
 /// The translate model picked beside Run, and its server when it's on one: upstream's LM Studio
 /// and OpenAI-compatible providers, at the addresses Send uses.
-fn translate_model() -> Result<(ModelSelection, TranslateHost, Option<ServerModel>)> {
+async fn translate_model() -> Result<(ModelSelection, TranslateHost, Option<ServerModel>)> {
     let selection = PipelineConfig::load()?.read()?.translation.model.clone();
-    let host = match selection.provider {
-        Provider::Local => TranslateHost::Koharu,
-        Provider::LmStudio => TranslateHost::LmStudio,
-        Provider::OpenAiCompatible => TranslateHost::Ollama,
-        _ => TranslateHost::Online,
+    let source = match selection.provider {
+        Provider::Local => return Ok((selection, TranslateHost::Koharu, None)),
+        Provider::LmStudio => Source::LmStudio,
+        Provider::OpenAiCompatible => Source::Ollama,
+        _ => return Ok((selection, TranslateHost::Online, None)),
     };
-    let server = match host {
-        TranslateHost::LmStudio | TranslateHost::Ollama => {
-            let source = if host == TranslateHost::LmStudio {
-                Source::LmStudio
-            } else {
-                Source::Ollama
-            };
-            let model = selection
-                .model
-                .clone()
-                .context("pick a model beside Run first")?;
-            Some((local_server(source)?, model))
-        }
-        _ => None,
-    };
-    Ok((selection, host, server))
+    let model = selection
+        .model
+        .clone()
+        .context("pick a model beside Run first")?;
+    let server = local_server(source).await?;
+    Ok((selection, server.kind().into(), Some((server, model))))
 }
 
 async fn translate_state(pipeline: &Pipeline, second: &SecondReading) -> Result<TranslateModel> {
-    let (selection, host, server) = translate_model()?;
+    let (selection, host, server) = translate_model().await?;
     let (loaded, context_length) = match (&server, host) {
-        (Some((server, model)), _) => {
+        (Some((server, model)), _) if server.kind().manages() => {
             let state = server.state(model).await?;
             (state.loaded, state.context_length)
         }
         (None, TranslateHost::Koharu) => (pipeline.translator().loaded(&selection), None),
-        (None, _) => (false, None),
+        _ => (false, None),
     };
     Ok(TranslateModel {
         host,
@@ -1557,7 +1689,7 @@ pub(crate) async fn load_translate_model(
     pipeline: State<'_, Pipeline>,
     second: State<'_, SecondReading>,
 ) -> std::result::Result<TranslateModel, Error> {
-    let (selection, _, server) = translate_model()?;
+    let (selection, _, server) = translate_model().await?;
     match server {
         Some((server, model)) => {
             server.load(&model, None).await?;
@@ -1610,7 +1742,7 @@ pub(crate) async fn unload_models(pipeline: &Pipeline, second: &SecondReading) -
         .collect();
     let second_engine = second.unload().await.as_ref().map(second_reading::name);
     let server = async {
-        let (_, _, server) = translate_model()?;
+        let (_, _, server) = translate_model().await?;
         let Some((server, model)) = server else {
             return Ok(None);
         };
@@ -1633,7 +1765,7 @@ pub(crate) async fn unload_models(pipeline: &Pipeline, second: &SecondReading) -
 #[tauri::command]
 #[specta::specta]
 pub(crate) async fn get_local_model(model: SendModel) -> std::result::Result<LocalModel, Error> {
-    Ok(local_server(model.source)?.state(&model.model).await?)
+    Ok(local_server(model.source).await?.state(&model.model).await?)
 }
 
 /// Whether the picker offers Off for `model`: its source says it can stop reasoning.
@@ -1643,7 +1775,7 @@ pub(crate) async fn get_local_model(model: SendModel) -> std::result::Result<Loc
 #[specta::specta]
 pub(crate) async fn send_model_turns_off(model: SendModel) -> std::result::Result<bool, Error> {
     Ok(if model.source.local() {
-        local_server(model.source)?.turns_off(&model.model).await?
+        local_server(model.source).await?.turns_off(&model.model).await?
     } else {
         prices(&model).await?.turns_off
     })
@@ -1656,7 +1788,7 @@ pub(crate) async fn load_local_model(
     model: SendModel,
     context: u32,
 ) -> std::result::Result<LocalModel, Error> {
-    Ok(local_server(model.source)?
+    Ok(local_server(model.source).await?
         .load(&model.model, Some(context.into()))
         .await?)
 }
@@ -1664,7 +1796,7 @@ pub(crate) async fn load_local_model(
 #[tauri::command]
 #[specta::specta]
 pub(crate) async fn unload_local_model(model: SendModel) -> std::result::Result<LocalModel, Error> {
-    let server = local_server(model.source)?;
+    let server = local_server(model.source).await?;
     server.unload(&model.model).await?;
     Ok(server.state(&model.model).await?)
 }
@@ -1806,6 +1938,20 @@ mod tests {
     use koharu_scene::EntityId;
 
     use super::SendSettings;
+
+    #[tokio::test]
+    async fn a_second_open_of_a_project_waits_for_the_first() {
+        let folder = tempfile::tempdir().unwrap();
+        let path = folder.path().join("ch01.khrproj");
+        let first = koharu_scene::Session::create(&path).await.unwrap();
+        let second = super::open_saved(&path);
+        let close = async {
+            tokio::time::sleep(std::time::Duration::from_millis(200)).await;
+            drop(first);
+        };
+        let (second, ()) = tokio::join!(second, close);
+        second.unwrap();
+    }
 
     #[test]
     fn with_whos_who_off_the_chapter_built_for_send_has_no_whos_who_tags() {

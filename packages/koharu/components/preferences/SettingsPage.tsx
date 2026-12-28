@@ -20,6 +20,7 @@ import { useCallback, useEffect, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 
 // Fork: the gallery's sign-ins, while its switch is on.
+import { anySize, resetSizes } from '@/components/controls/sizes'
 import { gallery, GalleryPreferences } from '@/components/gallery/GalleryPreferences'
 // Fork: the MCP server's settings.
 import { McpPreferences } from '@/components/mcp/McpPreferences'
@@ -271,6 +272,7 @@ export function SettingsPage() {
 
 function AppearancePreferences() {
   const { theme, setTheme } = useTheme()
+  const [sized, setSized] = useState(anySize)
   const { t, i18n } = useTranslation()
   const themes = [
     ['light', Sun],
@@ -324,6 +326,25 @@ function AppearancePreferences() {
             </SelectContent>
           </Select>
         </PreferenceRow>
+        {/* Fork: the sizes parts of the window were dragged to. */}
+        <PreferenceRow
+          title={t('settings.appearance.sizes')}
+          description={t('settings.appearance.sizesDescription')}
+        >
+          <Button
+            type='button'
+            variant='outline'
+            size='sm'
+            className='text-[11px]'
+            disabled={!sized}
+            onClick={() => {
+              resetSizes()
+              setSized(false)
+            }}
+          >
+            {t('settings.appearance.resetSizes')}
+          </Button>
+        </PreferenceRow>
       </PreferenceSection>
     </PreferencePage>
   )
@@ -347,6 +368,8 @@ function ShortcutPreferences() {
     // Fork: turning the page.
     'previous_page',
     'next_page',
+    // Fork: held in Read mode.
+    'original',
   ]
   return (
     <PreferencePage
@@ -401,4 +424,6 @@ const shortcutKeys: Record<ShortcutAction, string> = {
   // Fork: turning the page.
   previous_page: 'canvas.previousPage',
   next_page: 'canvas.nextPage',
+  // Fork: held in Read mode.
+  original: 'reader.originalKey',
 }

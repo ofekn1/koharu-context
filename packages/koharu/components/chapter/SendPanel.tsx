@@ -17,7 +17,14 @@ import { errorText } from '../series/format'
 import { useChapterView } from './api'
 import { SendModelLoad } from './LoadedModels'
 import { ModelPicker, useCallModel } from './ModelPicker'
-import { contextFor, loadLocal, needsLoad, useLocalModel } from './models'
+import {
+  atContext,
+  contextFor,
+  loadLocal,
+  needsLoad,
+  useLocalModel,
+  useLocalServer,
+} from './models'
 import { PageLinks } from './RunsPanel'
 import {
   chooseEnglish,
@@ -78,7 +85,8 @@ export function SendPanel({
   const ready = Boolean(estimate.data) && capUsd > 0 && !overCap && started === null && !noModel
   const context = estimate.data ? contextFor(estimate.data) : null
   const localState = useLocalModel(model).data
-  const loadFirst = context !== null && needsLoad(model, localState, context)
+  const server = useLocalServer(model.source).data
+  const loadFirst = context !== null && needsLoad(server, localState, context)
   const [loading, setLoading] = useState<string | null>(null)
   const loadAndSend = async () => {
     setLoading(loadFirst ? '' : null)
@@ -264,8 +272,8 @@ export function SendPanel({
       >
         {loading === '' ? (
           <>
-            <Spinner className='size-3.5' /> Loading {model.model} at {context?.toLocaleString()}{' '}
-            tokens…
+            <Spinner className='size-3.5' /> Loading {model.model}
+            {atContext(server, context)}…
           </>
         ) : started !== null ? (
           <>
@@ -276,8 +284,8 @@ export function SendPanel({
           'The estimate is over the cap'
         ) : local && loadFirst ? (
           <>
-            <Send className='size-3.5' /> Load at {context?.toLocaleString()} tokens, then send on
-            this PC (free)
+            <Send className='size-3.5' /> Load{atContext(server, context)}, then send on this PC
+            (free)
           </>
         ) : local ? (
           <>
@@ -324,6 +332,9 @@ export function SendPanel({
                 write it
               </button>
               .
+              {done.error && (
+                <span className='text-destructive'> The last call failed: {done.error}.</span>
+              )}
             </>
           )}
           {done.stage1 && (

@@ -31,6 +31,6 @@ describe("the one list of problems' filter", () => {
 
   it('offers no clear button on a computed check, as `Check::computed` refuses one', () => {
     const notes = (Object.keys(CHECK_NAME) as Check[]).filter((check) => !COMPUTED[check])
-    expect(notes).toEqual(['agent'])
+    expect(notes).toEqual(['agent', 'reader'])
   })
 })

@@ -24,8 +24,8 @@ Not yours: text that overflows or shrank too small (the overflow check reads it 
 
 ## 1. Start
 
-- Call `read_chapter`, a few pages at a time for a long chapter. Note the `revision`.
-- Look at `english_by`. If most lines say `koharu` (stage 1's rough translate) or have no English, the chapter isn't written yet, and its lettering will change. Tell the user and stop, unless they asked for the check anyway.
+- Call `read_chapter` with `boxes=true`, a few pages at a time for a long chapter. Note the `revision`.
+- Look at `english_by`; a line without it is Send's. If most lines say `koharu` (stage 1's rough translate) or have no English, the chapter isn't written yet, and its lettering will change. Tell the user and stop, unless they asked for the check anyway.
 - If you checked this chapter before, call `changes_since` with the revision your last visit ended at, and check only the pages that changed.
 - A line's `flagged` lists the flags already on it. A line already flagged with the same problem needs no second flag.
 
